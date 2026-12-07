@@ -1,0 +1,166 @@
+import 'package:flutter/material.dart';
+import '../../core/models/app_models.dart';
+import '../../core/services/app_state_service.dart';
+import '../../core/theme/app_theme.dart';
+import '../../shared/widgets/resq_card.dart';
+import '../../shared/widgets/state_views.dart';
+import '../../shared/widgets/status_badges.dart';
+import '../../shared/widgets/universal_header.dart';
+
+class VolunteerScreen extends StatefulWidget {
+  const VolunteerScreen({super.key});
+
+  @override
+  State<VolunteerScreen> createState() => _VolunteerScreenState();
+}
+
+class _VolunteerScreenState extends State<VolunteerScreen> {
+  static const _allSkills = [
+    'Boat / Logistics',
+    'First Aid',
+    'Medical / First Aid',
+    'Search & Rescue',
+    'HAM Radio / Comms',
+    'Shelter Support',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final state = AppStateService.instance;
+
+    return AnimatedBuilder(
+      animation: state,
+      builder: (context, _) {
+        return Scaffold(
+          appBar: const UniversalHeader(title: 'Volunteer Hub', showBackButton: true),
+          body: SafeArea(
+            child: MockStateSwitcher(
+              viewState: state.viewState,
+              onResetState: () => state.setViewState(MockViewState.normal),
+              emptyTitle: 'No volunteer tasks right now',
+              emptyMessage: 'All nearby relief tasks are currently covered.',
+              emptyIcon: Icons.volunteer_activism_outlined,
+              child: ResponsiveContent(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppTokens.s16,
+                    AppTokens.s16,
+                    AppTokens.s16,
+                    96,
+                  ),
+                  children: [
+                    ResqCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Availability & Skills', style: theme.textTheme.titleLarge),
+                                    const SizedBox(height: AppTokens.s4),
+                                    Text(
+                                      state.volunteerAvailable
+                                          ? 'On Duty — Visible to Kollam DDMA & NGOs'
+                                          : 'Off Duty — Paused from dispatch',
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Switch(
+                                value: state.volunteerAvailable,
+                                onChanged: state.setVolunteerAvailability,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppTokens.s12),
+                          Text('Registered Skills', style: theme.textTheme.titleSmall),
+                          const SizedBox(height: AppTokens.s8),
+                          Wrap(
+                            spacing: AppTokens.s8,
+                            runSpacing: AppTokens.s8,
+                            children: _allSkills.map((skill) {
+                              final active = state.volunteerSkills.contains(skill);
+                              return FilterChip(
+                                label: Text(skill),
+                                selected: active,
+                                onSelected: (_) => state.toggleVolunteerSkill(skill),
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppTokens.s24),
+                    Text('Active Field Task Feed', style: theme.textTheme.titleLarge),
+                    const SizedBox(height: AppTokens.s12),
+                    ...state.tasks.map((task) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: AppTokens.s12),
+                        child: ResqCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: AppTokens.s8,
+                                runSpacing: AppTokens.s8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  RiskLevelBadge(
+                                    level: task.urgency,
+                                    labelOverride: task.urgency == RiskLevel.high ? 'URGENT' : 'PRIORITY',
+                                    compact: true,
+                                  ),
+                                  Chip(
+                                    label: Text(task.skillRequired),
+                                    backgroundColor: cs.surfaceContainerHigh,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: AppTokens.s12),
+                              Text(task.title, style: theme.textTheme.titleMedium),
+                              const SizedBox(height: AppTokens.s4),
+                              Text('${task.area} • ${task.eta}', style: theme.textTheme.bodySmall),
+                              const SizedBox(height: AppTokens.s12),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: task.accepted
+                                        ? FilledButton.tonalIcon(
+                                            onPressed: () => state.toggleTaskAccepted(task.id),
+                                            icon: const Icon(Icons.check_circle_rounded, size: 18),
+                                            label: const Text('Accepted (Tap to Release)'),
+                                          )
+                                        : FilledButton.icon(
+                                            onPressed: () {
+                                              state.toggleTaskAccepted(task.id);
+                                              ScaffoldMessenger.of(context).showSnackBar(
+                                                SnackBar(content: Text('Task accepted: ${task.title}')),
+                                              );
+                                            },
+                                            icon: const Icon(Icons.front_hand_rounded, size: 18),
+                                            label: const Text('Accept Task'),
+                                          ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
