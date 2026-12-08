@@ -51,6 +51,57 @@ enum IncidentType {
   const IncidentType(this.label, this.icon);
 }
 
+class PhotoGeoTag {
+  final double latitude;
+  final double longitude;
+  final String locality;
+  final DateTime capturedAt;
+  final bool isGpsVerified;
+
+  const PhotoGeoTag({
+    required this.latitude,
+    required this.longitude,
+    required this.locality,
+    required this.capturedAt,
+    this.isGpsVerified = true,
+  });
+
+  String get formattedCoordinates {
+    final latDir = latitude >= 0 ? 'N' : 'S';
+    final lngDir = longitude >= 0 ? 'E' : 'W';
+    return '${latitude.abs().toStringAsFixed(5)}° $latDir, ${longitude.abs().toStringAsFixed(5)}° $lngDir';
+  }
+
+  String get formattedTimestamp {
+    final y = capturedAt.year.toString().padLeft(4, '0');
+    final m = capturedAt.month.toString().padLeft(2, '0');
+    final d = capturedAt.day.toString().padLeft(2, '0');
+    final hh = capturedAt.hour.toString().padLeft(2, '0');
+    final mm = capturedAt.minute.toString().padLeft(2, '0');
+    return '$y-$m-$d $hh:$mm';
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'lat': latitude,
+      'lng': longitude,
+      'locality': locality,
+      'capturedAt': capturedAt.toIso8601String(),
+      'isGpsVerified': isGpsVerified,
+    };
+  }
+
+  factory PhotoGeoTag.fromJson(Map<String, dynamic> json) {
+    return PhotoGeoTag(
+      latitude: (json['lat'] as num?)?.toDouble() ?? 8.8932,
+      longitude: (json['lng'] as num?)?.toDouble() ?? 76.6141,
+      locality: json['locality'] as String? ?? 'Kollam, Kerala',
+      capturedAt: DateTime.tryParse(json['capturedAt'] as String? ?? '') ?? DateTime.now(),
+      isGpsVerified: json['isGpsVerified'] as bool? ?? true,
+    );
+  }
+}
+
 class IncidentItem {
   final String id;
   final IncidentType type;
@@ -63,6 +114,8 @@ class IncidentItem {
   final bool savedOffline;
   final String status;
   final String? assignedTeam;
+  final String? photoPath;
+  final PhotoGeoTag? photoGeoTag;
 
   const IncidentItem({
     required this.id,
@@ -76,6 +129,8 @@ class IncidentItem {
     this.savedOffline = false,
     this.status = 'Active',
     this.assignedTeam,
+    this.photoPath,
+    this.photoGeoTag,
   });
 
   bool get isVerified => verification == VerificationStatus.verified;
@@ -85,6 +140,8 @@ class IncidentItem {
     VerificationStatus? verification,
     bool? savedOffline,
     String? assignedTeam,
+    String? photoPath,
+    PhotoGeoTag? photoGeoTag,
   }) {
     return IncidentItem(
       id: id,
@@ -98,6 +155,8 @@ class IncidentItem {
       savedOffline: savedOffline ?? this.savedOffline,
       status: status ?? this.status,
       assignedTeam: assignedTeam ?? this.assignedTeam,
+      photoPath: photoPath ?? this.photoPath,
+      photoGeoTag: photoGeoTag ?? this.photoGeoTag,
     );
   }
 
@@ -115,12 +174,15 @@ class IncidentItem {
       'savedOffline': savedOffline,
       'status': status,
       'assignedTeam': assignedTeam,
+      'photoPath': photoPath,
+      'photoGeoTag': photoGeoTag?.toJson(),
     };
   }
 
   factory IncidentItem.fromJson(Map<String, dynamic> json) {
     final typeName = json['type'] as String? ?? IncidentType.flood.name;
     final verName = json['verification'] as String? ?? VerificationStatus.community.name;
+    final rawGeoTag = json['photoGeoTag'];
     return IncidentItem(
       id: json['id'] as String? ?? '',
       type: IncidentType.values.firstWhere(
@@ -142,6 +204,12 @@ class IncidentItem {
       savedOffline: json['savedOffline'] as bool? ?? false,
       status: json['status'] as String? ?? 'Active',
       assignedTeam: json['assignedTeam'] as String?,
+      photoPath: json['photoPath'] as String?,
+      photoGeoTag: rawGeoTag is Map<String, dynamic>
+          ? PhotoGeoTag.fromJson(rawGeoTag)
+          : rawGeoTag is Map
+              ? PhotoGeoTag.fromJson(Map<String, dynamic>.from(rawGeoTag))
+              : null,
     );
   }
 }

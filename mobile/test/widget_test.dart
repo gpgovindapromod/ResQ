@@ -1,14 +1,17 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:resq/core/data/mock_data.dart';
 import 'package:resq/core/localization/app_localizations.dart';
 import 'package:resq/core/models/app_models.dart';
 import 'package:resq/core/routes/app_router.dart';
 import 'package:resq/core/services/app_state_service.dart';
+import 'package:resq/core/services/geo_tag_service.dart';
 import 'package:resq/core/services/location_service.dart';
 import 'package:resq/core/services/theme_service.dart';
 import 'package:resq/core/theme/app_theme.dart';
@@ -22,6 +25,7 @@ import 'package:resq/features/map/map_screen.dart';
 import 'package:resq/features/onboarding/onboarding_screen.dart';
 import 'package:resq/features/profile/profile_screen.dart';
 import 'package:resq/features/report/report_screen.dart';
+import 'package:resq/features/report/widgets/photo_upload_card.dart';
 import 'package:resq/features/safety/safety_guides_screen.dart';
 import 'package:resq/features/shelters/shelter_details_screen.dart';
 import 'package:resq/features/shelters/shelter_screen.dart';
@@ -601,5 +605,167 @@ void main() {
 
     expect(AppStateService.instance.role, UserRole.volunteer);
     expect(find.text('Switch Active Role'), findsNothing);
+  });
+
+  test('GeoTagService stamps camera photo with GPS metadata and persists PhotoGeoTag in IncidentItem', () async {
+    final tempDir = await Directory.systemTemp.createTemp('resq_geotag_test_');
+    final origLatLng = LocationService.instance.currentLatLng;
+    final origLocality = LocationService.instance.locationName;
+    final origEnabled = LocationService.instance.serviceEnabled;
+    final origPerm = LocationService.instance.permissionGranted;
+    addTearDown(() async {
+      LocationService.instance.currentLatLng = origLatLng;
+      LocationService.instance.locationName = origLocality;
+      LocationService.instance.serviceEnabled = origEnabled;
+      LocationService.instance.permissionGranted = origPerm;
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+      SharedPreferences.setMockInitialValues({});
+      await AppStateService.instance.init();
+    });
+
+    // Generate a tiny valid PNG photo file representing a camera capture
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.drawRect(
+      const Rect.fromLTWH(0, 0, 320, 240),
+      Paint()..color = AppTheme.lightTheme.colorScheme.primaryContainer,
+    );
+    final pic = recorder.endRecording();
+    final img = await pic.toImage(320, 240);
+    final bd = await img.toByteData(format: ui.ImageByteFormat.png);
+    pic.dispose();
+    img.dispose();
+
+    final sourceFile = File('${tempDir.path}${Platform.pathSeparator}camera_raw.png');
+    await sourceFile.writeAsBytes(bd!.buffer.asUint8List(), flush: true);
+
+    LocationService.instance.currentLatLng = const LatLng(8.8968, 76.6015);
+    LocationService.instance.serviceEnabled = true;
+    LocationService.instance.permissionGranted = true;
+
+    final fixedTime = DateTime(2026, 12, 8, 21, 10);
+    final result = await GeoTagService.tagCameraPhoto(
+      sourceFile,
+      locationService: LocationService.instance,
+      capturedAt: fixedTime,
+      refreshGps: false,
+    );
+
+    expect(result.file.path, contains('resq_geotag_'));
+    expect(await result.file.exists(), isTrue);
+    expect(result.tag.locality, 'Thevally, Kollam');
+    expect(result.tag.isGpsVerified, isTrue);
+    expect(result.tag.formattedCoordinates, '8.89680° N, 76.60150° E');
+
+    final stampedBytes = await result.file.readAsBytes();
+    final meta = GeoTagService.readPngTextMetadata(stampedBytes);
+    expect(meta['Software'], 'ResQ Offline GeoTag');
+    expect(meta['ResQ-Locality'], 'Thevally, Kollam');
+    expect(meta['ResQ-Latitude'], '8.896800');
+    expect(meta['ResQ-Longitude'], '76.601500');
+    expect(meta['ResQ-GPS-Verified'], 'true');
+
+    // Confirm Persistence in AppStateService
+    SharedPreferences.setMockInitialValues({});
+    await AppStateService.instance.init();
+    AppStateService.instance.addIncident(
+      IncidentItem(
+        id: 'inc_geotag_1',
+        type: IncidentType.flood,
+        title: 'Flood Reported',
+        area: 'Thevally, Kollam',
+        description: 'Bridge approach waterlogged.',
+        timestamp: 'Just now',
+        location: const LatLng(8.8968, 76.6015),
+        photoPath: result.file.path,
+        photoGeoTag: result.tag,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await AppStateService.instance.init();
+
+    final loaded = AppStateService.instance.incidents.firstWhere((i) => i.id == 'inc_geotag_1');
+    expect(loaded.photoPath, result.file.path);
+    expect(loaded.photoGeoTag, isNotNull);
+    expect(loaded.photoGeoTag!.locality, 'Thevally, Kollam');
+    expect(loaded.photoGeoTag!.formattedCoordinates, '8.89680° N, 76.60150° E');
+  });
+
+  testWidgets('PhotoUploadCard shows Camera (Geo-Tag) option and renders tagged photo info cleanly', (tester) async {
+    final tempDir = await Directory.systemTemp.createTemp('resq_card_test_');
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    ImageSource? tappedSource;
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    await tester.pumpWidget(
+      _wrap(
+        textScale: 2.0,
+        child: Scaffold(
+          body: SingleChildScrollView(
+            child: PhotoUploadCard(
+              imageFile: null,
+              onPickImage: (s) => tappedSource = s,
+              onClearImage: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Camera (Geo-Tag)'), findsOneWidget);
+    expect(find.text('Gallery'), findsOneWidget);
+
+    await tester.tap(find.text('Camera (Geo-Tag)'));
+    expect(tappedSource, ImageSource.camera);
+
+    // Create tiny valid PNG for image preview + geo-tag strip
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawRect(
+      const Rect.fromLTWH(0, 0, 120, 80),
+      Paint()..color = AppTheme.lightTheme.colorScheme.primary,
+    );
+    final pic = recorder.endRecording();
+    final img = await pic.toImage(120, 80);
+    final bd = await img.toByteData(format: ui.ImageByteFormat.png);
+    pic.dispose();
+    img.dispose();
+
+    final photoFile = File('${tempDir.path}${Platform.pathSeparator}tagged.png');
+    await photoFile.writeAsBytes(bd!.buffer.asUint8List(), flush: true);
+
+    await tester.pumpWidget(
+      _wrap(
+        textScale: 2.0,
+        child: Scaffold(
+          body: SingleChildScrollView(
+            child: PhotoUploadCard(
+              imageFile: photoFile,
+              photoGeoTag: PhotoGeoTag(
+                latitude: 8.8968,
+                longitude: 76.6015,
+                locality: 'Thevally, Kollam',
+                capturedAt: DateTime(2026, 12, 8, 21, 10),
+                isGpsVerified: true,
+              ),
+              onPickImage: (_) {},
+              onClearImage: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('GPS Verified'), findsOneWidget);
+    expect(find.text('2026-12-08 21:10'), findsOneWidget);
+    expect(find.text('Thevally, Kollam • 8.89680° N, 76.60150° E'), findsOneWidget);
   });
 }

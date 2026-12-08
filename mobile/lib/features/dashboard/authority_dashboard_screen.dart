@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
@@ -111,6 +112,37 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                                   Text('${inc.area} • ${inc.timestamp}', style: theme.textTheme.bodySmall),
                                   const SizedBox(height: AppTokens.s8),
                                   Text(inc.description, style: theme.textTheme.bodyMedium),
+                                  if (inc.photoPath != null && File(inc.photoPath!).existsSync()) ...[
+                                    const SizedBox(height: AppTokens.s8),
+                                    ClipRRect(
+                                      borderRadius: AppTokens.borderRadiusSm,
+                                      child: Image.file(
+                                        File(inc.photoPath!),
+                                        height: 120,
+                                        width: double.infinity,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                                  ],
+                                  if (inc.photoGeoTag != null) ...[
+                                    const SizedBox(height: AppTokens.s8),
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          Icons.gps_fixed_rounded,
+                                          size: 16,
+                                          color: inc.photoGeoTag!.isGpsVerified ? c.riskLowText : c.riskMediumText,
+                                        ),
+                                        const SizedBox(width: AppTokens.s8),
+                                        Expanded(
+                                          child: Text(
+                                            '${inc.photoGeoTag!.locality} • ${inc.photoGeoTag!.formattedCoordinates} (${inc.photoGeoTag!.formattedTimestamp})',
+                                            style: theme.textTheme.bodySmall,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                   const SizedBox(height: AppTokens.s12),
                                   if (inc.assignedTeam != null)
                                     Text(

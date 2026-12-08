@@ -18,7 +18,6 @@ class LocationService extends ChangeNotifier {
   ];
 
   /// Resolves a Kollam/Kerala locality label offline using geodesic distance.
-  @visibleForTesting
   static String resolveOfflineLocality(LatLng pos) {
     const dist = Distance();
     String? bestName;

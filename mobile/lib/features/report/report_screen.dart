@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
+import '../../core/services/geo_tag_service.dart';
 import '../../core/services/location_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/resq_card.dart';
@@ -32,6 +33,8 @@ class _ReportScreenState extends State<ReportScreen> {
   bool _isSubmitting = false;
 
   File? _imageFile;
+  PhotoGeoTag? _photoGeoTag;
+  bool _isTaggingPhoto = false;
   final ImagePicker _picker = ImagePicker();
   final TextEditingController _descriptionController = TextEditingController();
 
@@ -49,11 +52,35 @@ class _ReportScreenState extends State<ReportScreen> {
 
   Future<void> _pickImage(ImageSource source) async {
     try {
-      final picked = await _picker.pickImage(source: source);
-      if (picked != null && mounted) {
-        setState(() => _imageFile = File(picked.path));
+      final picked = await _picker.pickImage(source: source, imageQuality: 90);
+      if (picked == null || !mounted) return;
+
+      final pickedFile = File(picked.path);
+      if (source == ImageSource.camera) {
+        setState(() => _isTaggingPhoto = true);
+        final tagged = await GeoTagService.tagCameraPhoto(pickedFile);
+        if (!mounted) return;
+        setState(() {
+          _imageFile = tagged.file;
+          _photoGeoTag = tagged.tag;
+          _currentPosition = LatLng(tagged.tag.latitude, tagged.tag.longitude);
+          _locationName = tagged.tag.isGpsVerified
+              ? '${tagged.tag.locality} (${tagged.tag.latitude.toStringAsFixed(4)}, ${tagged.tag.longitude.toStringAsFixed(4)})'
+              : 'GPS off • Using Kollam fallback (${tagged.tag.latitude.toStringAsFixed(4)}, ${tagged.tag.longitude.toStringAsFixed(4)})';
+          _isTaggingPhoto = false;
+        });
+      } else {
+        setState(() {
+          _imageFile = pickedFile;
+          _photoGeoTag = null;
+          _isTaggingPhoto = false;
+        });
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isTaggingPhoto = false);
+      }
+    }
   }
 
   Future<void> _syncLocation({required bool promptSettings}) async {
@@ -96,6 +123,8 @@ class _ReportScreenState extends State<ReportScreen> {
       verification: VerificationStatus.community,
       savedOffline: offline,
       status: offline ? 'Queued Offline' : 'Submitted',
+      photoPath: _imageFile?.path,
+      photoGeoTag: _photoGeoTag,
     );
     state.addIncident(newItem);
 
@@ -129,6 +158,7 @@ class _ReportScreenState extends State<ReportScreen> {
               setState(() {
                 _descriptionController.clear();
                 _imageFile = null;
+                _photoGeoTag = null;
               });
             },
             child: Text(loc.translate('close')),
@@ -228,8 +258,13 @@ class _ReportScreenState extends State<ReportScreen> {
                     const SizedBox(height: AppTokens.s16),
                     PhotoUploadCard(
                       imageFile: _imageFile,
+                      photoGeoTag: _photoGeoTag,
+                      isProcessing: _isTaggingPhoto,
                       onPickImage: _pickImage,
-                      onClearImage: () => setState(() => _imageFile = null),
+                      onClearImage: () => setState(() {
+                        _imageFile = null;
+                        _photoGeoTag = null;
+                      }),
                     ),
                     const SizedBox(height: AppTokens.s16),
                     ResqCard(

@@ -514,6 +514,63 @@ class AppTheme {
   }
 }
 
+/// Visual stamp tokens used when burning offline geo-tags onto camera photos.
+@immutable
+class GeoTagStampStyle {
+  final Color panelColor;
+  final Color borderColor;
+  final Color badgeColor;
+  final Color badgeTextColor;
+  final Color primaryTextColor;
+  final Color secondaryTextColor;
+  final TextStyle badgeStyle;
+  final TextStyle titleStyle;
+  final TextStyle detailStyle;
+
+  const GeoTagStampStyle({
+    required this.panelColor,
+    required this.borderColor,
+    required this.badgeColor,
+    required this.badgeTextColor,
+    required this.primaryTextColor,
+    required this.secondaryTextColor,
+    required this.badgeStyle,
+    required this.titleStyle,
+    required this.detailStyle,
+  });
+
+  factory GeoTagStampStyle.defaults({required bool gpsVerified}) {
+    final badgeBg = gpsVerified ? AppColors.success : AppColors.warning;
+    const panel = Color(0xCC0D1B1A);
+    const whiteText = AppColors.darkTextPrimary;
+    const mutedText = Color(0xFFD6E4E2);
+    return GeoTagStampStyle(
+      panelColor: panel,
+      borderColor: AppColors.backwaterTealSoft,
+      badgeColor: badgeBg,
+      badgeTextColor: AppColors.darkTextPrimary,
+      primaryTextColor: whiteText,
+      secondaryTextColor: mutedText,
+      badgeStyle: const TextStyle(
+        color: AppColors.darkTextPrimary,
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.6,
+      ),
+      titleStyle: const TextStyle(
+        color: whiteText,
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+      ),
+      detailStyle: const TextStyle(
+        color: mutedText,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+  }
+}
+
 /// Convenience getter for semantic risk & SOS colors from BuildContext.
 extension ResqThemeContext on BuildContext {
   ResqSemanticColors get resqColors =>
