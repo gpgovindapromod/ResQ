@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -32,9 +33,9 @@ class DonationsScreen extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Contribute to Relief', style: theme.textTheme.titleLarge),
+                  Text(ctx.tr('Contribute to Relief'), style: theme.textTheme.titleLarge),
                   const SizedBox(height: AppTokens.s4),
-                  Text(campaign.title, style: theme.textTheme.bodyMedium),
+                  Text(ctx.tr(campaign.title), style: theme.textTheme.bodyMedium),
                   const SizedBox(height: AppTokens.s16),
                   Wrap(
                     spacing: AppTokens.s8,
@@ -53,11 +54,11 @@ class DonationsScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Transparency & Audit', style: theme.textTheme.titleSmall),
+                        Text(ctx.tr('Transparency & Audit'), style: theme.textTheme.titleSmall),
                         const SizedBox(height: AppTokens.s4),
-                        Text('Last audit: ${campaign.lastAuditDate}', style: theme.textTheme.bodySmall),
+                        Text(ctx.tr('Last audit: ${campaign.lastAuditDate}'), style: theme.textTheme.bodySmall),
                         const SizedBox(height: AppTokens.s4),
-                        Text(campaign.auditNote, style: theme.textTheme.bodySmall),
+                        Text(ctx.tr(campaign.auditNote), style: theme.textTheme.bodySmall),
                       ],
                     ),
                   ),
@@ -67,11 +68,13 @@ class DonationsScreen extends StatelessWidget {
                       AppStateService.instance.pledgeDonation(campaign.id, selectedAmount);
                       Navigator.pop(ctx);
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Mock pledge ₹$selectedAmount recorded for ${campaign.title}')),
+                        SnackBar(
+                          content: Text(context.tr('Mock pledge ₹$selectedAmount recorded for ${campaign.title}')),
+                        ),
                       );
                     },
                     icon: const Icon(Icons.favorite_rounded, size: 18),
-                    label: Text('Pledge ₹$selectedAmount (Mock)'),
+                    label: Text(ctx.tr('Pledge ₹$selectedAmount (Mock)')),
                   ),
                 ],
               ),
@@ -125,25 +128,25 @@ class DonationsScreen extends StatelessWidget {
                             ],
                           ),
                           const SizedBox(height: AppTokens.s12),
-                          Text(campaign.title, style: theme.textTheme.titleMedium),
+                          Text(context.tr(campaign.title), style: theme.textTheme.titleMedium),
                           const SizedBox(height: AppTokens.s4),
-                          Text('Organiser: ${campaign.organizer}', style: theme.textTheme.bodySmall),
+                          Text(context.tr('Organiser: ${campaign.organizer}'), style: theme.textTheme.bodySmall),
                           const SizedBox(height: AppTokens.s12),
                           CapacityBar(
                             ratio: campaign.progress,
                             color: c.riskLow,
-                            leftLabel: '${_formatInr(campaign.raisedInr)} raised of ${_formatInr(campaign.goalInr)}',
-                            rightLabel: '${campaign.donorsCount} donors',
+                            leftLabel: context.tr('${_formatInr(campaign.raisedInr)} raised of ${_formatInr(campaign.goalInr)}'),
+                            rightLabel: context.tr('${campaign.donorsCount} donors'),
                           ),
                           const SizedBox(height: AppTokens.s12),
                           ExpansionTile(
                             tilePadding: EdgeInsets.zero,
-                            title: Text('Transparency & Fund Breakdown', style: theme.textTheme.titleSmall),
-                            subtitle: Text('Last audited: ${campaign.lastAuditDate}', style: theme.textTheme.bodySmall),
+                            title: Text(context.tr('Transparency & Fund Breakdown'), style: theme.textTheme.titleSmall),
+                            subtitle: Text(context.tr('Last audited: ${campaign.lastAuditDate}'), style: theme.textTheme.bodySmall),
                             children: [
                               Padding(
                                 padding: const EdgeInsets.only(bottom: AppTokens.s8),
-                                child: Text(campaign.auditNote, style: theme.textTheme.bodySmall),
+                                child: Text(context.tr(campaign.auditNote), style: theme.textTheme.bodySmall),
                               ),
                               ...campaign.fundBreakdown.map(
                                 (item) => Padding(
@@ -153,7 +156,7 @@ class DonationsScreen extends StatelessWidget {
                                     children: [
                                       Icon(Icons.check_rounded, size: 16, color: c.riskLowText),
                                       const SizedBox(width: AppTokens.s8),
-                                      Expanded(child: Text(item, style: theme.textTheme.bodySmall)),
+                                      Expanded(child: Text(context.tr(item), style: theme.textTheme.bodySmall)),
                                     ],
                                   ),
                                 ),
@@ -165,7 +168,7 @@ class DonationsScreen extends StatelessWidget {
                             width: double.infinity,
                             child: FilledButton(
                               onPressed: () => _showContributeSheet(context, campaign),
-                              child: const Text('Donate Now'),
+                              child: Text(context.tr('Donate Now')),
                             ),
                           ),
                         ],

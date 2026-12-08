@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/data/mock_data.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -66,7 +67,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           ResqSearchField(
-                            hintText: 'Search alerts by area or keyword...',
+                            hintText: context.tr('Search alerts by area or keyword...'),
                             onChanged: (v) => setState(() => _query = v),
                           ),
                           const SizedBox(height: AppTokens.s12),
@@ -75,28 +76,28 @@ class _AlertsScreenState extends State<AlertsScreen> {
                             child: Row(
                               children: [
                                 FilterChip(
-                                  label: const Text('All'),
+                                  label: Text(context.tr('All')),
                                   selected: _selectedSeverity == null,
                                   onSelected: (_) => setState(() => _selectedSeverity = null),
                                 ),
                                 const SizedBox(width: AppTokens.s8),
                                 FilterChip(
                                   avatar: const Icon(Icons.error_rounded, size: 16),
-                                  label: const Text('High'),
+                                  label: Text(context.tr('High')),
                                   selected: _selectedSeverity == AlertSeverity.high,
                                   onSelected: (_) => setState(() => _selectedSeverity = AlertSeverity.high),
                                 ),
                                 const SizedBox(width: AppTokens.s8),
                                 FilterChip(
                                   avatar: const Icon(Icons.warning_amber_rounded, size: 16),
-                                  label: const Text('Moderate'),
+                                  label: Text(context.tr('Moderate')),
                                   selected: _selectedSeverity == AlertSeverity.medium,
                                   onSelected: (_) => setState(() => _selectedSeverity = AlertSeverity.medium),
                                 ),
                                 const SizedBox(width: AppTokens.s8),
                                 FilterChip(
                                   avatar: const Icon(Icons.check_circle_rounded, size: 16),
-                                  label: const Text('Advisory'),
+                                  label: Text(context.tr('Advisory')),
                                   selected: _selectedSeverity == AlertSeverity.low,
                                   onSelected: (_) => setState(() => _selectedSeverity = AlertSeverity.low),
                                 ),
@@ -146,11 +147,11 @@ class _AlertsScreenState extends State<AlertsScreen> {
                                         children: [
                                           RiskLevelBadge(level: risk, labelOverride: severityLabel, compact: true),
                                           VerifiedBadge(status: alert.verification),
-                                          Text(alert.timestamp, style: theme.textTheme.bodySmall),
+                                          Text(context.tr(alert.timestamp), style: theme.textTheme.bodySmall),
                                         ],
                                       ),
                                       const SizedBox(height: AppTokens.s12),
-                                      Text(alert.title, style: theme.textTheme.titleMedium),
+                                      Text(context.tr(alert.title), style: theme.textTheme.titleMedium),
                                       const SizedBox(height: AppTokens.s4),
                                       Row(
                                         children: [
@@ -162,14 +163,14 @@ class _AlertsScreenState extends State<AlertsScreen> {
                                           const SizedBox(width: AppTokens.s4),
                                           Expanded(
                                             child: Text(
-                                              '${alert.area} • ${alert.source}',
+                                              '${context.tr(alert.area)} • ${alert.source}',
                                               style: theme.textTheme.bodySmall,
                                             ),
                                           ),
                                         ],
                                       ),
                                       const SizedBox(height: AppTokens.s8),
-                                      Text(alert.description, style: theme.textTheme.bodyMedium),
+                                      Text(context.tr(alert.description), style: theme.textTheme.bodyMedium),
                                     ],
                                   ),
                                 );

@@ -76,7 +76,7 @@ class ShelterCard extends StatelessWidget {
             runSpacing: AppTokens.s8,
             children: shelter.amenities.map((a) {
               return Chip(
-                label: Text(a),
+                label: Text(context.tr(a)),
                 backgroundColor: cs.surfaceContainerHigh,
                 visualDensity: VisualDensity.compact,
               );

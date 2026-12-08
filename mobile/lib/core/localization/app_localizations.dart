@@ -138,6 +138,46 @@ class AppLocalizations {
     final kmMatch = RegExp(r'^([\d.]+)\s+km$').firstMatch(trimmed);
     if (kmMatch != null) return '${kmMatch.group(1)} കി.മീ';
 
+    final raisedOf = RegExp(r'^(.+?)\s+raised of\s+(.+)$').firstMatch(trimmed);
+    if (raisedOf != null) {
+      return '${raisedOf.group(2)} ലക്ഷ്യത്തിൽ ${raisedOf.group(1)} സമാഹരിച്ചു';
+    }
+
+    final donorsCount = RegExp(r'^(\d+)\s+donors$').firstMatch(trimmed);
+    if (donorsCount != null) return '${donorsCount.group(1)} ദാതാക്കൾ';
+
+    final pledgeBtn = RegExp(r'^Pledge\s+(.+?)\s+\(Mock\)$').firstMatch(trimmed);
+    if (pledgeBtn != null) return '${pledgeBtn.group(1)} സംഭാവന ചെയ്യുക (മോക്ക്)';
+
+    final mockPledge = RegExp(r'^Mock pledge\s+(.+?)\s+recorded for\s+(.+)$').firstMatch(trimmed);
+    if (mockPledge != null) {
+      return '${mockPledge.group(2)}-നായി ${mockPledge.group(1)} രേഖപ്പെടുത്തി';
+    }
+
+    final taskAccepted = RegExp(r'^Task accepted:\s+(.+)$').firstMatch(trimmed);
+    if (taskAccepted != null) return 'ദൗത്യം ഏറ്റെടുത്തു: ${taskAccepted.group(1)}';
+
+    final dispatchedTo = RegExp(r'^Dispatched team to\s+(.+)$').firstMatch(trimmed);
+    if (dispatchedTo != null) return '${dispatchedTo.group(1)}-ലേക്ക് ടീമിനെ അയച്ചു';
+
+    final assignedTo = RegExp(r'^Assigned to:\s+(.+)$').firstMatch(trimmed);
+    if (assignedTo != null) return 'നിയോഗിച്ചത്: ${assignedTo.group(1)}';
+
+    final assignedLabel = RegExp(r'^Assigned:\s+(.+)$').firstMatch(trimmed);
+    if (assignedLabel != null) return 'ടീം: ${assignedLabel.group(1)}';
+
+    final organiser = RegExp(r'^Organiser:\s+(.+)$').firstMatch(trimmed);
+    if (organiser != null) return 'സംഘാടകർ: ${organiser.group(1)}';
+
+    final lastAudited = RegExp(r'^Last audited:\s+(.+)$').firstMatch(trimmed);
+    if (lastAudited != null) return 'അവസാന ഓഡിറ്റ്: ${lastAudited.group(1)}';
+
+    final lastAudit = RegExp(r'^Last audit:\s+(.+)$').firstMatch(trimmed);
+    if (lastAudit != null) return 'അവസാന ഓഡിറ്റ്: ${lastAudit.group(1)}';
+
+    final priorityLabel = RegExp(r'^(\d+)\s+Priority$').firstMatch(trimmed);
+    if (priorityLabel != null) return '${priorityLabel.group(1)} അടിയന്തരം';
+
     return null;
   }
 
@@ -586,6 +626,86 @@ class AppLocalizations {
     'Invalid characters detected': 'അസാധുവായ അക്ഷരങ്ങൾ കണ്ടെത്തി',
     'Enter a valid email or 10-digit phone': 'ശരിയായ ഇമെയിൽ അല്ലെങ്കിൽ 10 അക്ക ഫോൺ നമ്പർ നൽകുക',
     'Password must be at least 6 characters': 'പാസ്‌വേഡ് കുറഞ്ഞത് 6 അക്ഷരങ്ങളായിരിക്കണം',
+
+    // Alerts Screen
+    'No alerts match this filter': 'ഈ ഫിൽട്ടറുമായി പൊരുത്തപ്പെടുന്ന മുന്നറിയിപ്പുകളില്ല',
+    'Try clearing severity filters or search terms.': 'ഫിൽട്ടറുകൾ നീക്കം ചെയ്ത് വീണ്ടും ശ്രമിക്കുക.',
+    'Search alerts by area or keyword...': 'പ്രദേശം അല്ലെങ്കിൽ വാക്ക് തിരയുക...',
+    'All': 'എല്ലാം',
+    'Moderate': 'മിതമായത്',
+    'Advisory': 'നിർദ്ദേശം',
+    'No matching alerts': 'സമാന മുന്നറിയിപ്പുകളില്ല',
+    'No alerts found for your selected severity or search.': 'തിരഞ്ഞെടുത്ത വിഭാഗത്തിൽ മുന്നറിയിപ്പുകളൊന്നുമില്ല.',
+    'Clear Filters': 'ഫിൽട്ടറുകൾ നീക്കുക',
+    'HIGH SEVERITY': 'അതീവ ഗൗരവം',
+    'MODERATE': 'മിതമായത്',
+    'ADVISORY': 'നിർദ്ദേശം',
+
+    // Safety Guides Screen
+    'Flood Safety': 'പ്രളയ സുരക്ഷ',
+    'Health & Hygiene': 'ആരോഗ്യ & ശുചിത്വം',
+    'Electrical & Snakes': 'വൈദ്യുതി & ഇഴജന്തുക്കൾ',
+    'No safety guides available': 'സുരക്ഷാ ഗൈഡുകൾ ലഭ്യമല്ല',
+    'Offline safety manual cache is currently empty.': 'ഓഫ്‌ലൈൻ സുരക്ഷാ ഗൈഡുകൾ ഇപ്പോൾ ലഭ്യമല്ല.',
+    'Search first aid, leptospirosis, electrical...': 'പ്രഥമ ശുശ്രൂഷ, എലിപ്പനി, വൈദ്യുതി തിരയുക...',
+    'No matching guides': 'സമാന ഗൈഡുകളൊന്നുമില്ല',
+    'Try a different keyword or reset the category filter.': 'മറ്റൊരു വാക്ക് തിരയുക അല്ലെങ്കിൽ ഫിൽട്ടർ മാറ്റുക.',
+    'Reset Search': 'തിരയൽ പുനഃസജ്ജമാക്കുക',
+
+    // Volunteer Screen
+    'No volunteer tasks right now': 'ഇപ്പോൾ വളണ്ടിയർ ദൗത്യങ്ങളില്ല',
+    'All nearby relief tasks are currently covered.': 'അടുത്തുള്ള എല്ലാ സഹായ ദൗത്യങ്ങളും പൂർത്തിയായി.',
+    'Availability & Skills': 'ലഭ്യത & കഴിവുകൾ',
+    'On Duty — Visible to Kollam DDMA & NGOs': 'ഡ്യൂട്ടിയിൽ — കൊല്ലം DDMA & എൻ.ജി.ഒകൾക്ക് ലഭ്യം',
+    'Off Duty — Paused from dispatch': 'ഡ്യൂട്ടിയിലല്ല — താൽക്കാലികമായി നിർത്തി',
+    'Registered Skills': 'രജിസ്റ്റർ ചെയ്ത കഴിവുകൾ',
+    'Active Field Task Feed': 'സജീവ ഫീൽഡ് ദൗത്യങ്ങൾ',
+    'URGENT': 'അടിയന്തരം',
+    'PRIORITY': 'മുൻഗണന',
+    'Accepted (Tap to Release)': 'ഏറ്റെടുത്തു (ഒഴിവാക്കാൻ ടാപ്പ് ചെയ്യുക)',
+    'Accept Task': 'ദൗത്യം ഏറ്റെടുക്കുക',
+    'Boat / Logistics': 'ബോട്ട് / ഗതാഗതം',
+    'Medical / First Aid': 'മെഡിക്കൽ / പ്രഥമ ശുശ്രൂഷ',
+    'Search & Rescue': 'തിരച്ചിൽ & രക്ഷാപ്രവർത്തനം',
+    'HAM Radio / Comms': 'ഹാം റേഡിയോ / ആശയവിനിമയം',
+    'Shelter Support': 'ക്യാമ്പ് സഹായം',
+
+    // Donations Screen
+    'Contribute to Relief': 'ദുരിതാശ്വാസത്തിന് സംഭാവന നൽകുക',
+    'Transparency & Audit': 'സുതാര്യത & ഓഡിറ്റ്',
+    'No active campaigns': 'സജീവ ക്യാമ്പെയ്‌നുകളില്ല',
+    'Verified relief campaigns will appear here.': 'സ്ഥിരീകരിച്ച ദുരിതാശ്വാസ ക്യാമ്പെയ്‌നുകൾ ഇവിടെ കാണാം.',
+    'Transparency & Fund Breakdown': 'സുതാര്യത & ഫണ്ട് വിനിയോഗം',
+    'Donate Now': 'ഇപ്പോൾ സംഭാവന നൽകുക',
+
+    // Authority Dashboard
+    'No active command records': 'സജീവ കമാൻഡ് രേഖകളില്ല',
+    'Incidents, shelters, and assignments will appear here.': 'സംഭവങ്ങളും ക്യാമ്പുകളും നിയമനങ്ങളും ഇവിടെ കാണാം.',
+    'Open Incidents': 'തുറന്ന സംഭവങ്ങൾ',
+    'Shelter Load': 'ക്യാമ്പ് തിരക്ക്',
+    'Volunteers': 'വളണ്ടിയർമാർ',
+    'Verify & Dispatch Team': 'സ്ഥിരീകരിച്ച് ടീമിനെ അയയ്ക്കുക',
+    '+10 Occupants': '+10 ആളുകൾ',
+    'Unassigned': 'നിയോഗിച്ചിട്ടില്ല',
+    'Reassign': 'മാറ്റുക',
+    'Assign Me': 'നിയോഗിക്കുക',
+    'HIGH': 'ഉയർന്നത്',
+    'MED': 'മിതമായത്',
+
+    // Shelters
+    'No shelters loaded': 'ക്യാമ്പുകൾ ലോഡ് ചെയ്തിട്ടില്ല',
+    'Refresh or restore mock relief camp directory.': 'ക്യാമ്പ് പട്ടിക പുതുക്കുക.',
+    'No matching relief camps': 'സമാന ദുരിതാശ്വാസ ക്യാമ്പുകളില്ല',
+    'Try clearing filters or searching another area in Kollam.': 'ഫിൽട്ടറുകൾ മാറ്റുക അല്ലെങ്കിൽ കൊല്ലത്തെ മറ്റൊരു സ്ഥലം തിരയുക.',
+    'Reset Filters': 'ഫിൽട്ടറുകൾ പുനഃസജ്ജമാക്കുക',
+    'List': 'പട്ടിക',
+    'Clean Water': 'ശുദ്ധജലം',
+    'Pets OK': 'വളർത്തുമൃഗങ്ങൾ അനുവദനീയം',
+    'Open': 'തുറന്നിരിക്കുന്നു',
+    'Full': 'നിറഞ്ഞു',
+    'OPEN': 'തുറന്നിരിക്കുന്നു',
+    'FILLINGFAST': 'വേഗം നിറയുന്നു',
+    'FULL': 'നിറഞ്ഞു',
   };
 
   static const Map<String, String> _fallbackTerms = {

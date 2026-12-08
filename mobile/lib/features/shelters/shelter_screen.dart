@@ -100,9 +100,9 @@ class _ShelterScreenState extends State<ShelterScreen> {
                         children: [
                           if (!isWide) ...[
                             SegmentedButton<bool>(
-                              segments: const [
-                                ButtonSegment(value: false, label: Text('List'), icon: Icon(Icons.list_rounded)),
-                                ButtonSegment(value: true, label: Text('Map'), icon: Icon(Icons.map_outlined)),
+                              segments: [
+                                ButtonSegment(value: false, label: Text(loc.tr('List')), icon: const Icon(Icons.list_rounded)),
+                                ButtonSegment(value: true, label: Text(loc.tr('Map')), icon: const Icon(Icons.map_outlined)),
                               ],
                               selected: {_showMapView},
                               onSelectionChanged: (v) => setState(() => _showMapView = v.first),

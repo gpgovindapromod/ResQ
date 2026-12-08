@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -61,12 +62,12 @@ class _VolunteerScreenState extends State<VolunteerScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text('Availability & Skills', style: theme.textTheme.titleLarge),
+                                    Text(context.tr('Availability & Skills'), style: theme.textTheme.titleLarge),
                                     const SizedBox(height: AppTokens.s4),
                                     Text(
-                                      state.volunteerAvailable
+                                      context.tr(state.volunteerAvailable
                                           ? 'On Duty — Visible to Kollam DDMA & NGOs'
-                                          : 'Off Duty — Paused from dispatch',
+                                          : 'Off Duty — Paused from dispatch'),
                                       style: theme.textTheme.bodySmall,
                                     ),
                                   ],
@@ -79,7 +80,7 @@ class _VolunteerScreenState extends State<VolunteerScreen> {
                             ],
                           ),
                           const SizedBox(height: AppTokens.s12),
-                          Text('Registered Skills', style: theme.textTheme.titleSmall),
+                          Text(context.tr('Registered Skills'), style: theme.textTheme.titleSmall),
                           const SizedBox(height: AppTokens.s8),
                           Wrap(
                             spacing: AppTokens.s8,
@@ -87,7 +88,7 @@ class _VolunteerScreenState extends State<VolunteerScreen> {
                             children: _allSkills.map((skill) {
                               final active = state.volunteerSkills.contains(skill);
                               return FilterChip(
-                                label: Text(skill),
+                                label: Text(context.tr(skill)),
                                 selected: active,
                                 onSelected: (_) => state.toggleVolunteerSkill(skill),
                               );
@@ -97,7 +98,7 @@ class _VolunteerScreenState extends State<VolunteerScreen> {
                       ),
                     ),
                     const SizedBox(height: AppTokens.s24),
-                    Text('Active Field Task Feed', style: theme.textTheme.titleLarge),
+                    Text(context.tr('Active Field Task Feed'), style: theme.textTheme.titleLarge),
                     const SizedBox(height: AppTokens.s12),
                     ...state.tasks.map((task) {
                       return Padding(
@@ -117,15 +118,15 @@ class _VolunteerScreenState extends State<VolunteerScreen> {
                                     compact: true,
                                   ),
                                   Chip(
-                                    label: Text(task.skillRequired),
+                                    label: Text(context.tr(task.skillRequired)),
                                     backgroundColor: cs.surfaceContainerHigh,
                                   ),
                                 ],
                               ),
                               const SizedBox(height: AppTokens.s12),
-                              Text(task.title, style: theme.textTheme.titleMedium),
+                              Text(context.tr(task.title), style: theme.textTheme.titleMedium),
                               const SizedBox(height: AppTokens.s4),
-                              Text('${task.area} • ${task.eta}', style: theme.textTheme.bodySmall),
+                              Text('${context.tr(task.area)} • ${context.tr(task.eta)}', style: theme.textTheme.bodySmall),
                               const SizedBox(height: AppTokens.s12),
                               Row(
                                 children: [
@@ -134,17 +135,17 @@ class _VolunteerScreenState extends State<VolunteerScreen> {
                                         ? FilledButton.tonalIcon(
                                             onPressed: () => state.toggleTaskAccepted(task.id),
                                             icon: const Icon(Icons.check_circle_rounded, size: 18),
-                                            label: const Text('Accepted (Tap to Release)'),
+                                            label: Text(context.tr('Accepted (Tap to Release)')),
                                           )
                                         : FilledButton.icon(
                                             onPressed: () {
                                               state.toggleTaskAccepted(task.id);
                                               ScaffoldMessenger.of(context).showSnackBar(
-                                                SnackBar(content: Text('Task accepted: ${task.title}')),
+                                                SnackBar(content: Text(context.tr('Task accepted: ${task.title}'))),
                                               );
                                             },
                                             icon: const Icon(Icons.front_hand_rounded, size: 18),
-                                            label: const Text('Accept Task'),
+                                            label: Text(context.tr('Accept Task')),
                                           ),
                                   ),
                                 ],

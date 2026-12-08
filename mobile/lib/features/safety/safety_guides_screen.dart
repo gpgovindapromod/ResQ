@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/data/mock_data.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -62,7 +63,7 @@ class _SafetyGuidesScreenState extends State<SafetyGuidesScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           ResqSearchField(
-                            hintText: 'Search first aid, leptospirosis, electrical...',
+                            hintText: context.tr('Search first aid, leptospirosis, electrical...'),
                             onChanged: (v) => setState(() => _query = v),
                           ),
                           const SizedBox(height: AppTokens.s12),
@@ -73,7 +74,7 @@ class _SafetyGuidesScreenState extends State<SafetyGuidesScreen> {
                                 return Padding(
                                   padding: const EdgeInsets.only(right: AppTokens.s8),
                                   child: FilterChip(
-                                    label: Text(cat),
+                                    label: Text(context.tr(cat)),
                                     selected: _selectedCategory == cat,
                                     onSelected: (_) => setState(() => _selectedCategory = cat),
                                   ),
@@ -116,12 +117,12 @@ class _SafetyGuidesScreenState extends State<SafetyGuidesScreen> {
                                       size: 42,
                                       iconSize: 22,
                                     ),
-                                    title: Text(guide.title, style: theme.textTheme.titleMedium),
+                                    title: Text(context.tr(guide.title), style: theme.textTheme.titleMedium),
                                     subtitle: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         const SizedBox(height: AppTokens.s4),
-                                        Text(guide.summary, style: theme.textTheme.bodySmall),
+                                        Text(context.tr(guide.summary), style: theme.textTheme.bodySmall),
                                         const SizedBox(height: AppTokens.s8),
                                         Wrap(
                                           spacing: AppTokens.s8,
@@ -157,7 +158,7 @@ class _SafetyGuidesScreenState extends State<SafetyGuidesScreen> {
                                             ),
                                             const SizedBox(width: AppTokens.s12),
                                             Expanded(
-                                              child: Text(entry.value, style: theme.textTheme.bodyMedium),
+                                              child: Text(context.tr(entry.value), style: theme.textTheme.bodyMedium),
                                             ),
                                           ],
                                         ),

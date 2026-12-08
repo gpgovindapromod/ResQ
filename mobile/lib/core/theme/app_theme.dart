@@ -211,19 +211,21 @@ class AppTheme {
   AppTheme._();
 
   static TextTheme _buildTextTheme(Color primaryText, Color secondaryText) {
+    const fallback = ['Noto Sans Malayalam', 'Roboto', 'sans-serif'];
+    const tabular = [FontFeature.tabularFigures()];
     return TextTheme(
-      displaySmall: TextStyle(color: primaryText, fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.5, height: 1.2),
-      headlineMedium: TextStyle(color: primaryText, fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -0.3, height: 1.25),
-      headlineSmall: TextStyle(color: primaryText, fontSize: 20, fontWeight: FontWeight.w700, height: 1.25),
-      titleLarge: TextStyle(color: primaryText, fontSize: 18, fontWeight: FontWeight.w700, height: 1.3),
-      titleMedium: TextStyle(color: primaryText, fontSize: 16, fontWeight: FontWeight.w600, height: 1.35),
-      titleSmall: TextStyle(color: primaryText, fontSize: 14, fontWeight: FontWeight.w600, height: 1.35),
-      bodyLarge: TextStyle(color: primaryText, fontSize: 16, fontWeight: FontWeight.w400, height: 1.45),
-      bodyMedium: TextStyle(color: secondaryText, fontSize: 14, fontWeight: FontWeight.w400, height: 1.45),
-      bodySmall: TextStyle(color: secondaryText, fontSize: 12, fontWeight: FontWeight.w500, height: 1.35),
-      labelLarge: TextStyle(color: primaryText, fontSize: 14, fontWeight: FontWeight.w700, letterSpacing: 0.2),
-      labelMedium: TextStyle(color: secondaryText, fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.3),
-      labelSmall: TextStyle(color: secondaryText, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.4),
+      displaySmall: TextStyle(color: primaryText, fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.5, height: 1.2, fontFamilyFallback: fallback),
+      headlineMedium: TextStyle(color: primaryText, fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -0.3, height: 1.25, fontFamilyFallback: fallback),
+      headlineSmall: TextStyle(color: primaryText, fontSize: 20, fontWeight: FontWeight.w700, height: 1.28, fontFamilyFallback: fallback),
+      titleLarge: TextStyle(color: primaryText, fontSize: 18, fontWeight: FontWeight.w700, height: 1.32, fontFamilyFallback: fallback),
+      titleMedium: TextStyle(color: primaryText, fontSize: 16, fontWeight: FontWeight.w600, height: 1.35, fontFamilyFallback: fallback),
+      titleSmall: TextStyle(color: primaryText, fontSize: 14, fontWeight: FontWeight.w600, height: 1.35, fontFamilyFallback: fallback, fontFeatures: tabular),
+      bodyLarge: TextStyle(color: primaryText, fontSize: 16, fontWeight: FontWeight.w400, height: 1.48, fontFamilyFallback: fallback),
+      bodyMedium: TextStyle(color: secondaryText, fontSize: 14, fontWeight: FontWeight.w400, height: 1.48, fontFamilyFallback: fallback),
+      bodySmall: TextStyle(color: secondaryText, fontSize: 12, fontWeight: FontWeight.w500, height: 1.38, fontFamilyFallback: fallback, fontFeatures: tabular),
+      labelLarge: TextStyle(color: primaryText, fontSize: 14, fontWeight: FontWeight.w700, letterSpacing: 0.2, fontFamilyFallback: fallback, fontFeatures: tabular),
+      labelMedium: TextStyle(color: secondaryText, fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.3, fontFamilyFallback: fallback, fontFeatures: tabular),
+      labelSmall: TextStyle(color: secondaryText, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.35, fontFamilyFallback: fallback, fontFeatures: tabular),
     );
   }
 

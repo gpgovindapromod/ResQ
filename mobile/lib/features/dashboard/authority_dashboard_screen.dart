@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -55,9 +56,9 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text('Open Incidents', style: theme.textTheme.labelMedium?.copyWith(color: c.riskHighText)),
+                                Text(context.tr('Open Incidents'), style: theme.textTheme.labelMedium?.copyWith(color: c.riskHighText)),
                                 const SizedBox(height: AppTokens.s4),
-                                Text('$urgentCount Priority', style: theme.textTheme.titleLarge?.copyWith(color: c.riskHighText)),
+                                Text(context.tr('$urgentCount Priority'), style: theme.textTheme.titleLarge?.copyWith(color: c.riskHighText)),
                               ],
                             ),
                           ),
@@ -69,7 +70,7 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text('Shelter Load', style: theme.textTheme.labelMedium?.copyWith(color: cs.onPrimaryContainer)),
+                                Text(context.tr('Shelter Load'), style: theme.textTheme.labelMedium?.copyWith(color: cs.onPrimaryContainer)),
                                 const SizedBox(height: AppTokens.s4),
                                 Text('$totalOccupied / $totalCapacity', style: theme.textTheme.titleLarge?.copyWith(color: cs.onPrimaryContainer)),
                               ],
@@ -80,10 +81,10 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                     ),
                     const SizedBox(height: AppTokens.s16),
                     SegmentedButton<int>(
-                      segments: const [
-                        ButtonSegment(value: 0, label: Text('Incidents'), icon: Icon(Icons.report_problem_outlined)),
-                        ButtonSegment(value: 1, label: Text('Shelters'), icon: Icon(Icons.night_shelter_outlined)),
-                        ButtonSegment(value: 2, label: Text('Volunteers'), icon: Icon(Icons.groups_outlined)),
+                      segments: [
+                        ButtonSegment(value: 0, label: Text(context.tr('Incidents')), icon: const Icon(Icons.report_problem_outlined)),
+                        ButtonSegment(value: 1, label: Text(context.tr('Shelters')), icon: const Icon(Icons.night_shelter_outlined)),
+                        ButtonSegment(value: 2, label: Text(context.tr('Volunteers')), icon: const Icon(Icons.groups_outlined)),
                       ],
                       selected: {_section},
                       onSelectionChanged: (v) => setState(() => _section = v.first),
@@ -113,7 +114,7 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                                   const SizedBox(height: AppTokens.s12),
                                   if (inc.assignedTeam != null)
                                     Text(
-                                      'Assigned: ${inc.assignedTeam}',
+                                      context.tr('Assigned: ${inc.assignedTeam}'),
                                       style: theme.textTheme.labelMedium?.copyWith(color: cs.primary),
                                     )
                                   else
@@ -121,11 +122,11 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                                       onPressed: () {
                                         state.assignIncident(inc.id, 'DDMA Rapid Team Alpha');
                                         ScaffoldMessenger.of(context).showSnackBar(
-                                          SnackBar(content: Text('Dispatched team to ${inc.area}')),
+                                          SnackBar(content: Text(context.tr('Dispatched team to ${inc.area}'))),
                                         );
                                       },
                                       icon: const Icon(Icons.send_rounded, size: 18),
-                                      label: const Text('Verify & Dispatch Team'),
+                                      label: Text(context.tr('Verify & Dispatch Team')),
                                     ),
                                 ],
                               ),
@@ -174,7 +175,7 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                                     FilledButton.tonalIcon(
                                       onPressed: () => state.adjustShelterOccupancy(shelter.id, 10),
                                       icon: const Icon(Icons.add_rounded, size: 18),
-                                      label: const Text('+10 Occupants'),
+                                      label: Text(context.tr('+10 Occupants')),
                                     ),
                                   ],
                                 ),
@@ -204,20 +205,20 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                                   Text('${task.area} • ${task.skillRequired}', style: theme.textTheme.bodySmall),
                                   const SizedBox(height: AppTokens.s12),
                                   Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          task.assignedVolunteer != null
-                                              ? 'Assigned to: ${task.assignedVolunteer}'
-                                              : 'Unassigned',
-                                          style: theme.textTheme.labelMedium,
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            context.tr(task.assignedVolunteer != null
+                                                ? 'Assigned to: ${task.assignedVolunteer}'
+                                                : 'Unassigned'),
+                                            style: theme.textTheme.labelMedium,
+                                          ),
                                         ),
-                                      ),
-                                      FilledButton.tonal(
-                                        onPressed: () => state.toggleTaskAccepted(task.id),
-                                        child: Text(task.accepted ? 'Reassign' : 'Assign Me'),
-                                      ),
-                                    ],
+                                        FilledButton.tonal(
+                                          onPressed: () => state.toggleTaskAccepted(task.id),
+                                          child: Text(context.tr(task.accepted ? 'Reassign' : 'Assign Me')),
+                                        ),
+                                      ],
                                   ),
                                 ],
                               ),
