@@ -1,48 +1,627 @@
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+/// Synchronous, zero-file-I/O localization engine with key lookup, exact phrase mapping,
+/// dynamic pattern templates, and term fallback so existing and future UI strings work offline.
 class AppLocalizations {
   final Locale locale;
-  Map<String, String> _localizedStrings = {};
-  static final Map<String, Map<String, String>> _cache = {};
 
-  AppLocalizations(this.locale);
+  const AppLocalizations(this.locale);
 
   static AppLocalizations of(BuildContext context) {
     return Localizations.of<AppLocalizations>(context, AppLocalizations) ??
-        AppLocalizations(const Locale('en'));
+        const AppLocalizations(Locale('en'));
   }
 
   static const LocalizationsDelegate<AppLocalizations> delegate = _AppLocalizationsDelegate();
 
-  Future<void> load() async {
-    final cached = _cache[locale.languageCode];
-    if (cached != null) {
-      _localizedStrings = cached;
-      return;
-    }
-    try {
-      final jsonString = await rootBundle.loadString('assets/i18n/${locale.languageCode}.json');
-      final jsonMap = json.decode(jsonString) as Map<String, dynamic>;
-      _localizedStrings = jsonMap.map((key, value) => MapEntry(key, value.toString()));
-      _cache[locale.languageCode] = _localizedStrings;
-    } catch (_) {
-      try {
-        final jsonString = await rootBundle.loadString('assets/i18n/en.json');
-        final jsonMap = json.decode(jsonString) as Map<String, dynamic>;
-        _localizedStrings = jsonMap.map((key, value) => MapEntry(key, value.toString()));
-        _cache[locale.languageCode] = _localizedStrings;
-      } catch (_) {
-        _localizedStrings = {};
-      }
-    }
+  bool get isMalayalam => locale.languageCode == 'ml';
+
+  /// No-op retained for callers/tests that previously awaited `load()`; all strings live in Dart.
+  Future<void> load() => SynchronousFuture<void>(null);
+
+  /// Translates legacy snake_case [key] strings cleanly without reading external JSON files.
+  String translate(String key) {
+    final enText = _enKeys[key];
+    if (!isMalayalam) return enText ?? key;
+    return _mlKeys[key] ?? (enText != null ? tr(enText) : key);
   }
 
-  String translate(String key) {
-    return _localizedStrings[key] ?? key;
+  /// Translates any English UI string [text] (static phrases, dynamic templates, or fallback terms).
+  String tr(String text) {
+    if (!isMalayalam || text.isEmpty) return text;
+
+    final exact = _mlPhrases[text];
+    if (exact != null) return exact;
+
+    final dynamicMatch = _translateDynamicPattern(text);
+    if (dynamicMatch != null) return dynamicMatch;
+
+    return _translateByTerms(text);
   }
+
+  static String? _translateDynamicPattern(String text) {
+    final trimmed = text.trim();
+
+    final openCamps = RegExp(r'^(\d+)\s+open relief camps near Kollam$').firstMatch(trimmed);
+    if (openCamps != null) {
+      return 'കൊല്ലത്തിന് സമീപം ${openCamps.group(1)} തുറന്ന ദുരിതാശ്വാസ ക്യാമ്പുകൾ';
+    }
+
+    final modules = RegExp(r'^(\d+)\s+Modules$').firstMatch(trimmed);
+    if (modules != null) return '${modules.group(1)} സേവനങ്ങൾ';
+
+    final actions = RegExp(r'^(\d+)\s+Actions$').firstMatch(trimmed);
+    if (actions != null) return '${actions.group(1)} നടപടികൾ';
+
+    final stepOf = RegExp(r'^Step\s+(\d+)\s+of\s+(\d+)$').firstMatch(trimmed);
+    if (stepOf != null) return 'ഘട്ടം ${stepOf.group(1)} / ${stepOf.group(2)}';
+
+    final continueAs = RegExp(r'^Continue as\s+(.+)$').firstMatch(trimmed);
+    if (continueAs != null) {
+      final roleName = _mlPhrases[continueAs.group(1)!] ?? continueAs.group(1)!;
+      return '$roleName ആയി തുടരുക';
+    }
+
+    final activeRole = RegExp(r'^Active Role:\s+(.+)$').firstMatch(trimmed);
+    if (activeRole != null) {
+      final roleName = _mlPhrases[activeRole.group(1)!] ?? activeRole.group(1)!;
+      return 'സജീവ റോൾ: $roleName';
+    }
+
+    final cmdHub = RegExp(r'^(.+)\s+Command Hub$').firstMatch(trimmed);
+    if (cmdHub != null) {
+      final roleName = _mlPhrases[cmdHub.group(1)!] ?? cmdHub.group(1)!;
+      return '$roleName കമാൻഡ് ഹബ്';
+    }
+
+    final offlineData = RegExp(r'^Offline • Data from\s+(.+)$').firstMatch(trimmed);
+    if (offlineData != null) {
+      return 'ഓഫ്‌ലൈൻ • ${offlineData.group(1)} മുതലുള്ള വിവരം';
+    }
+
+    final updatedAt = RegExp(r'^Updated\s+(.+)$').firstMatch(trimmed);
+    if (updatedAt != null) {
+      return 'പുതുക്കിയത്: ${updatedAt.group(1)}';
+    }
+
+    final offlineSaved = RegExp(r'^Offline mode • (\d+) report\(s\) saved offline$').firstMatch(trimmed);
+    if (offlineSaved != null) {
+      return 'ഓഫ്‌ലൈൻ മോഡ് • ${offlineSaved.group(1)} റിപ്പോർട്ട് സേവ് ചെയ്തു';
+    }
+
+    final readySync = RegExp(r'^(\d+) offline report\(s\) ready to sync$').firstMatch(trimmed);
+    if (readySync != null) {
+      return '${readySync.group(1)} ഓഫ്‌ലൈൻ റിപ്പോർട്ട് സിങ്ക് ചെയ്യാൻ തയ്യാർ';
+    }
+
+    final priorityIncidents = RegExp(r'^(\d+) priority incidents awaiting action$').firstMatch(trimmed);
+    if (priorityIncidents != null) {
+      return 'നടപടി കാത്തിരിക്കുന്ന ${priorityIncidents.group(1)} അടിയന്തര സംഭവങ്ങൾ';
+    }
+
+    final fieldTasks = RegExp(r'^(\d+) field tasks • (.+)$').firstMatch(trimmed);
+    if (fieldTasks != null) {
+      final status = _mlPhrases[fieldTasks.group(2)!] ?? fieldTasks.group(2)!;
+      return '${fieldTasks.group(1)} ഫീൽഡ് ദൗത്യങ്ങൾ • $status';
+    }
+
+    final floodAdvisories = RegExp(r'^(\d+) flood & road advisories$').firstMatch(trimmed);
+    if (floodAdvisories != null) {
+      return '${floodAdvisories.group(1)} പ്രളയ & റോഡ് മുന്നറിയിപ്പുകൾ';
+    }
+
+    final keralaCampaigns = RegExp(r'^(\d+) Kerala campaigns with audit logs$').firstMatch(trimmed);
+    if (keralaCampaigns != null) {
+      return 'ഓഡിറ്റ് ലോഗുകളുള്ള ${keralaCampaigns.group(1)} കേരള ക്യാമ്പെയ്‌നുകൾ';
+    }
+
+    final activeCamps = RegExp(r'^(\d+) active incidents • (\d+) camps managed$').firstMatch(trimmed);
+    if (activeCamps != null) {
+      return '${activeCamps.group(1)} സജീവ സംഭവങ്ങൾ • ${activeCamps.group(2)} ക്യാമ്പുകൾ';
+    }
+
+    final nextTask = RegExp(r'^Next task:\s+(.+?)\s+\((.+)\)$').firstMatch(trimmed);
+    if (nextTask != null) {
+      return 'അടുത്ത ദൗത്യം: ${nextTask.group(1)} (${nextTask.group(2)})';
+    }
+
+    final arriveAt = RegExp(r'^Arrive at\s+(.+)$').firstMatch(trimmed);
+    if (arriveAt != null) return '${arriveAt.group(1)}-ൽ എത്തുക';
+
+    final dialing = RegExp(r'^Dialing\s+(.+?)\s+\((.+)\)\.\.\.$').firstMatch(trimmed);
+    if (dialing != null) return 'വിളിക്കുന്നു: ${dialing.group(1)} (${dialing.group(2)})...';
+
+    final minMatch = RegExp(r'^(\d+)\s+min$').firstMatch(trimmed);
+    if (minMatch != null) return '${minMatch.group(1)} മിനിറ്റ്';
+
+    final kmMatch = RegExp(r'^([\d.]+)\s+km$').firstMatch(trimmed);
+    if (kmMatch != null) return '${kmMatch.group(1)} കി.മീ';
+
+    return null;
+  }
+
+  static String _translateByTerms(String text) {
+    var out = text;
+    for (final entry in _fallbackTerms.entries) {
+      out = out.replaceAllMapped(
+        RegExp('\\b${RegExp.escape(entry.key)}\\b', caseSensitive: false),
+        (_) => entry.value,
+      );
+    }
+    return out;
+  }
+
+  static const Map<String, String> _enKeys = {
+    'app_title': 'ResQ',
+    'resq': 'ResQ',
+    'current_location': 'Current Location',
+    'locating': 'Locating...',
+    'good_morning': 'Good morning.',
+    'good_afternoon': 'Good afternoon.',
+    'good_evening': 'Good evening.',
+    'greeting_sub': 'Here is the latest flood & relief status for your area.',
+    'flood_risk': 'CURRENT FLOOD RISK',
+    'medium_risk': 'MEDIUM',
+    'risk_elevated': 'Elevated',
+    'risk_desc': 'Stay alert and monitor updates. Water levels in nearby rivers are rising steadily.',
+    'view_risk_map': 'View Risk Map',
+    'report_incident': 'Report Incident',
+    'find_shelter': 'Find Shelter',
+    'emergency_contacts': 'Emergency Contacts',
+    'latest_alerts': 'Latest Alerts',
+    'view_all': 'View All',
+    'nearby_shelters': 'Nearby Shelters',
+    'road_closure': 'ROAD CLOSURE',
+    'alert_desc': 'Munroe Island approach road is flooded; use elevated bypass.',
+    'emergency_hotlines': 'Emergency Hotlines',
+    'disaster_control': 'Disaster Control Room',
+    'ambulance_rescue': 'Ambulance & Rescue',
+    'fire_force': 'Fire Force',
+    'home': 'Home',
+    'map': 'Map',
+    'shelters': 'Shelters',
+    'report': 'Report',
+    'help': 'Help',
+    'profile': 'Profile',
+    'dark_mode': 'Dark Mode',
+    'language': 'Language / ഭാഷ',
+    'select_language': 'Select App Language',
+    'location_sharing': 'Location Sharing',
+    'active_status': 'Active Status',
+    'emergency_safety': 'EMERGENCY & SAFETY',
+    'app_offline_access': 'APP & OFFLINE ACCESS',
+    'shelter_locator': 'Shelter Locator',
+    'map_view': 'Map View',
+    'search_shelters': 'Search shelters by name, area, or facility...',
+    'search_areas': 'Search Kollam areas, shelters, or incidents...',
+    'nearest': 'Nearest',
+    'available': 'Available',
+    'medical': 'Medical',
+    'pets': 'Pets',
+    'first_aid': 'First Aid',
+    'water': 'Water',
+    'pets_allowed': 'Pets Allowed',
+    'capacity': 'Capacity',
+    'away': 'away',
+    'view_details': 'View Details',
+    'directions': 'Directions',
+    'shelter_details': 'Shelter Details',
+    'get_directions': 'Get Directions',
+    'occupancy_status': 'Occupancy Status',
+    'filling_fast': 'Filling Fast',
+    'beds': 'beds',
+    'available_facilities': 'Available Facilities',
+    'food': 'Food',
+    'restrooms': 'Restrooms',
+    'power': 'Power',
+    'wifi': 'Wi-Fi',
+    'contact_info': 'Contact Information',
+    'critical_alert': 'Access Advisory',
+    'navigate_now': 'Navigate Now',
+    'standard_layer': 'Standard map layer activated',
+    'flood_overlay': 'Flood overlay refreshed',
+    'shelters_layer': 'Shelters layer enabled',
+    'location_permission_required': 'Location permission required',
+    'view_live_map': 'View Live Map',
+    'submit_report': 'Submit Report',
+    'submit_emergency_report': 'Submit Emergency Report',
+    'sending_alert': 'Sending Report...',
+    'report_dispatched': 'Report Dispatched',
+    'provide_details': 'Select incident type, confirm GPS location, and add notes. Works offline.',
+    'incident_type': 'Incident Type',
+    'attach_photo': 'Attach Photo',
+    'tap_upload_photo': 'Capture from camera or pick from gallery',
+    'update': 'Update',
+    'could_not_load_map': 'Could not load GPS map. Tap to retry.',
+    'upload_photo': 'Upload Photo',
+    'description': 'Description',
+    'close': 'Close',
+    'password_reset_sent': 'Password reset instructions sent to your email!',
+    'send_link': 'Send Link',
+    'login': 'Login',
+    'sign_up': 'Sign Up',
+    'sign_in': 'Sign In',
+    'full_name': 'Full Name',
+    'email_address': 'Email Address',
+    'email_or_phone': 'Email or Phone',
+    'password': 'Password',
+    'logout': 'Logout',
+    'location_disabled': 'Location services are disabled.',
+    'location_denied': 'Location permissions are denied.',
+    'location_permanently_denied': 'Location permissions are permanently denied.',
+    'profile_updated': 'Profile updated successfully!',
+    'shelter_details_copied': 'Shelter details for ',
+    'copied_to_clipboard': ' copied to clipboard!',
+    'sample_address': 'Thevally Road, Kollam, Kerala',
+    'sample_phone': '112 / +91 474 2794002',
+    'intake_time': 'Intake: 24/7',
+    'door_lock_time': 'North gate open around the clock',
+    'shelter_critical_alert': 'Please enter via the North Gate near Thevally junction.',
+    'forgot_password': 'Forgot Password?',
+    'password_reset_instructions_se': 'Password reset instructions sent to your email!',
+    'cancel': 'Cancel',
+    'enter_your_registered_email_or': 'Enter your registered email or phone number to receive a recovery link.',
+    'reset_password': 'Reset Password',
+    'access_your_emergency_response': 'Access your Kerala emergency response dashboard.',
+    'loading_predictive_models': 'Loading Kerala flood risk & offline maps...',
+    'initializing_core_systems': 'INITIALIZING CORE SYSTEMS',
+    'predict_respond_recover': 'Predict. Respond. Recover.',
+    '1h_ago': '1h ago',
+    '10m_ago': '10m ago',
+    'emergency_broadcasts': 'Emergency Broadcasts',
+    'confirm_logout': 'Confirm Logout',
+    'are_you_sure_you_want_to_log_o': 'Are you sure you want to log out of ResQ?',
+    'save_changes': 'Save Changes',
+    'edit_profile': 'Edit Profile',
+  };
+
+  static const Map<String, String> _mlKeys = {
+    'app_title': 'ResQ',
+    'resq': 'ResQ',
+    'current_location': 'നിലവിലെ സ്ഥലം',
+    'locating': 'സ്ഥലം കണ്ടെത്തുന്നു...',
+    'good_morning': 'സുപ്രഭാതം.',
+    'good_afternoon': 'ഉച്ചവന്ദനം.',
+    'good_evening': 'സന്ധ്യാവന്ദനം.',
+    'greeting_sub': 'നിങ്ങളുടെ പ്രദേശത്തെ ഏറ്റവും പുതിയ വിവരം താഴെ കാണാം.',
+    'flood_risk': 'നിലവിലെ വെള്ളപ്പൊക്ക സാധ്യത',
+    'medium_risk': 'മിതമായത്',
+    'risk_elevated': 'ശ്രദ്ധിക്കുക',
+    'risk_desc': 'ജാഗ്രത പാലിക്കുക. സമീപത്തെ പുഴകളിൽ ജലനിരപ്പ് ഉയരുന്നു.',
+    'view_risk_map': 'ഭൂപടം കാണുക',
+    'report_incident': 'വിവരം അറിയിക്കുക',
+    'find_shelter': 'അഭയകേന്ദ്രം',
+    'emergency_contacts': 'അടിയന്തര നമ്പറുകൾ',
+    'latest_alerts': 'അടിയന്തര മുന്നറിയിപ്പുകൾ',
+    'view_all': 'എല്ലാം കാണുക',
+    'nearby_shelters': 'അടുത്തുള്ള അഭയകേന്ദ്രങ്ങൾ',
+    'road_closure': 'റോഡ് ഗതാഗതം തടസ്സപ്പെട്ടു',
+    'alert_desc': 'വെള്ളപ്പൊക്കം കാരണം പ്രധാന റോഡിൽ ഗതാഗത തടസ്സം.',
+    'emergency_hotlines': 'അടിയന്തര സഹായ നമ്പറുകൾ',
+    'disaster_control': 'ദുരന്തനിവാരണ കൺട്രോൾ റൂം',
+    'ambulance_rescue': 'ആംബുലൻസ് & രക്ഷാപ്രവർത്തനം',
+    'fire_force': 'ഫയർ ഫോഴ്സ്',
+    'home': 'ഹോം',
+    'map': 'മാപ്പ്',
+    'shelters': 'ഷെൽട്ടറുകൾ',
+    'report': 'റിപ്പോർട്ട്',
+    'help': 'സഹായം',
+    'profile': 'പ്രൊഫൈൽ',
+    'dark_mode': 'ഡാർക്ക് മോഡ്',
+    'language': 'ഭാഷ / Language',
+    'select_language': 'ആപ്പ് ഭാഷ തിരഞ്ഞെടുക്കുക',
+    'location_sharing': 'ലൊക്കേഷൻ പങ്കിടൽ',
+    'active_status': 'സജീവ അവസ്ഥ',
+    'emergency_safety': 'അടിയന്തര സുരക്ഷ',
+    'app_offline_access': 'ആപ്പ് & ഓഫ്‌ലൈൻ സൗകര്യം',
+    'shelter_locator': 'അഭയകേന്ദ്രം തിരയൽ',
+    'map_view': 'മാപ്പ് കാണുക',
+    'search_shelters': 'പേരോ സ്ഥലമോ ഉപയോഗിച്ച് അഭയകേന്ദ്രം തിരയുക...',
+    'search_areas': 'കൊല്ലം പ്രദേശങ്ങൾ, ഷെൽട്ടറുകൾ തിരയുക...',
+    'nearest': 'അടുത്തുള്ളത്',
+    'available': 'ലഭ്യമായത്',
+    'medical': 'മെഡിക്കൽ',
+    'pets': 'വളർത്തുമൃഗങ്ങൾ',
+    'first_aid': 'പ്രഥമ ശുശ്രൂഷ',
+    'water': 'വെള്ളം',
+    'pets_allowed': 'വളർത്തുമൃഗങ്ങളെ അനുവദിക്കുന്നു',
+    'capacity': 'ശേഷി',
+    'away': 'അകലെ',
+    'view_details': 'കൂടുതൽ വിവരങ്ങൾ',
+    'directions': 'വഴികാട്ടി',
+    'shelter_details': 'അഭയകേന്ദ്രത്തിന്റെ വിവരങ്ങൾ',
+    'get_directions': 'വഴി അറിയുക',
+    'occupancy_status': 'അധിവാസ നില',
+    'filling_fast': 'വേഗം നിറയുന്നു',
+    'beds': 'കിടക്കകൾ',
+    'available_facilities': 'ലഭ്യമായ സൗകര്യങ്ങൾ',
+    'food': 'ഭക്ഷണം',
+    'restrooms': 'വിശ്രമമുറികൾ',
+    'power': 'വൈദ്യുതി',
+    'wifi': 'വൈ-ഫൈ',
+    'contact_info': 'ബന്ധപ്പെടാനുള്ള വിവരങ്ങൾ',
+    'critical_alert': 'പ്രവേശന നിർദ്ദേശം',
+    'navigate_now': 'ഇപ്പോൾ നാവിഗേറ്റ് ചെയ്യുക',
+    'standard_layer': 'സ്റ്റാൻഡേർഡ് മാപ്പ് ലെയർ സജീവമാക്കി',
+    'flood_overlay': 'വെള്ളപ്പൊക്ക ഓവർലേ പുതുക്കി',
+    'shelters_layer': 'ഷെൽട്ടറുകൾ ലെയർ സജീവമാക്കി',
+    'location_permission_required': 'ലൊക്കേഷൻ അനുമതി ആവശ്യമാണ്',
+    'view_live_map': 'തത്സമയ മാപ്പ് കാണുക',
+    'submit_report': 'റിപ്പോർട്ട് സമർപ്പിക്കുക',
+    'submit_emergency_report': 'അടിയന്തര റിപ്പോർട്ട് സമർപ്പിക്കുക',
+    'sending_alert': 'അയയ്ക്കുന്നു...',
+    'report_dispatched': 'റിപ്പോർട്ട് അയച്ചു',
+    'provide_details': 'സംഭവത്തിന്റെ തരം തിരഞ്ഞെടുത്ത് വിവരങ്ങൾ നൽകുക. ഓഫ്‌ലൈനിലും പ്രവർത്തിക്കും.',
+    'incident_type': 'സംഭവത്തിന്റെ തരം',
+    'attach_photo': 'ഫോട്ടോ ചേർക്കുക',
+    'tap_upload_photo': 'ക്യാമറയോ ഗാലറിയോ ഉപയോഗിച്ച് ഫോട്ടോ ചേർക്കുക',
+    'update': 'പുതുക്കുക',
+    'could_not_load_map': 'മാപ്പ് ലോഡ് ചെയ്യാനായില്ല. വീണ്ടും ശ്രമിക്കുക.',
+    'upload_photo': 'ഫോട്ടോ അപ്‌ലോഡ് ചെയ്യുക',
+    'description': 'വിവരണം',
+    'close': 'അടയ്ക്കുക',
+    'password_reset_sent': 'പാസ്‌വേഡ് പുനഃസജ്ജമാക്കാനുള്ള നിർദ്ദേശങ്ങൾ നിങ്ങളുടെ ഇമെയിലിലേക്ക് അയച്ചു!',
+    'send_link': 'ലിങ്ക് അയയ്ക്കുക',
+    'login': 'ലോഗിൻ',
+    'sign_up': 'സൈൻ അപ്പ്',
+    'sign_in': 'ലോഗിൻ ചെയ്യുക',
+    'full_name': 'പൂർണ്ണ നാമം',
+    'email_address': 'ഇമെയിൽ വിലാസം',
+    'email_or_phone': 'ഇമെയിൽ അല്ലെങ്കിൽ ഫോൺ',
+    'password': 'പാസ്‌വേഡ്',
+    'logout': 'ലോഗൗട്ട്',
+    'location_disabled': 'ലൊക്കേഷൻ സേവനങ്ങൾ പ്രവർത്തനരഹിതമാണ്.',
+    'location_denied': 'ലൊക്കേഷൻ അനുമതികൾ നിഷേധിച്ചു.',
+    'location_permanently_denied': 'ലൊക്കേഷൻ അനുമതികൾ ശാശ്വതമായി നിഷേധിച്ചു.',
+    'profile_updated': 'പ്രൊഫൈൽ വിജയകരമായി അപ്‌ഡേറ്റ് ചെയ്‌തു!',
+    'shelter_details_copied': 'വിവരങ്ങൾ പകർത്തി: ',
+    'copied_to_clipboard': ' ക്ലിപ്പ്ബോർഡിലേക്ക് പകർത്തി!',
+    'sample_address': 'തേവള്ളി റോഡ്, കൊല്ലം, കേരളം',
+    'sample_phone': '112 / +91 474 2794002',
+    'intake_time': 'പ്രവേശനം: 24/7',
+    'door_lock_time': 'വടക്കേ കവാടം തുറന്നിരിക്കും',
+    'shelter_critical_alert': 'തേവള്ളി ജംഗ്ഷന് സമീപമുള്ള വടക്കേ കവാടം വഴി പ്രവേശിക്കുക.',
+    'forgot_password': 'പാസ്‌വേഡ് മറന്നോ?',
+    'password_reset_instructions_se': 'പാസ്‌വേഡ് പുനഃസജ്ജമാക്കാനുള്ള നിർദ്ദേശങ്ങൾ അയച്ചു!',
+    'cancel': 'റദ്ദാക്കുക',
+    'enter_your_registered_email_or': 'റിക്കവറി ലിങ്ക് ലഭിക്കാൻ രജിസ്റ്റർ ചെയ്ത ഇമെയിൽ അല്ലെങ്കിൽ ഫോൺ നൽകുക.',
+    'reset_password': 'പാസ്‌വേഡ് പുനഃസജ്ജമാക്കുക',
+    'access_your_emergency_response': 'കേരള അടിയന്തര സഹായ ഡാഷ്‌ബോർഡ് തുറക്കുക.',
+    'loading_predictive_models': 'കേരള പ്രളയ സാധ്യത & ഓഫ്‌ലൈൻ മാപ്പുകൾ ലോഡ് ചെയ്യുന്നു...',
+    'initializing_core_systems': 'സിസ്റ്റം സജ്ജമാക്കുന്നു',
+    'predict_respond_recover': 'പ്രവചിക്കുക. പ്രതികരിക്കുക. വീണ്ടെടുക്കുക.',
+    '1h_ago': '1 മണിക്കൂർ മുമ്പ്',
+    '10m_ago': '10 മിനിറ്റ് മുമ്പ്',
+    'emergency_broadcasts': 'അടിയന്തര അറിയിപ്പുകൾ',
+    'confirm_logout': 'ലോഗൗട്ട് സ്ഥിരീകരിക്കുക',
+    'are_you_sure_you_want_to_log_o': 'ResQ-ൽ നിന്ന് ലോഗൗട്ട് ചെയ്യണമെന്ന് ഉറപ്പാണോ?',
+    'save_changes': 'മാറ്റങ്ങൾ സംരക്ഷിക്കുക',
+    'edit_profile': 'പ്രൊഫൈൽ തിരുത്തുക',
+  };
+
+  static const Map<String, String> _mlPhrases = {
+    // Roles
+    'Citizen': 'പൗരൻ',
+    'Volunteer': 'വളണ്ടിയർ',
+    'NGO / Relief': 'എൻ.ജി.ഒ / ദുരിതാശ്വാസം',
+    'Authority': 'അധികാരി',
+    'Donor': 'ദാതാവ്',
+    'Flood alerts, shelters & SOS': 'പ്രളയ മുന്നറിയിപ്പുകൾ, ക്യാമ്പുകൾ & SOS',
+    'Field tasks, skills & rapid aid': 'ഫീൽഡ് ദൗത്യങ്ങൾ & അടിയന്തര സഹായം',
+    'Camp supplies & team dispatch': 'ക്യാമ്പ് സാധനങ്ങളും ടീം വിന്യാസവും',
+    'KSDMA command, incidents & camps': 'KSDMA കമാൻഡ്, സംഭവങ്ങൾ & ക്യാമ്പുകൾ',
+    'Verified relief fund contributions': 'പരിശോധിച്ച ദുരിതാശ്വാസ ഫണ്ട് സംഭാവനകൾ',
+
+    // Splash & Onboarding
+    'KERALA FLOOD & RELIEF': 'കേരള പ്രളയ & ദുരിതാശ്വാസ ശൃംഖല',
+    'ResQ Kerala': 'ResQ കേരളം',
+    'Skip': 'ഒഴിവാക്കുക',
+    'Next': 'അടുത്തത്',
+    'LIVE FORECASTS': 'തത്സമയ പ്രവചനങ്ങൾ',
+    'RAPID RESPONSE': 'വേഗത്തിലുള്ള പ്രതികരണം',
+    'PERSONALIZED HUB': 'വ്യക്തിഗത ഹബ്',
+    'WHAT YOU CAN DO': 'നിങ്ങൾക്ക് ചെയ്യാനാകുന്നത്',
+    'Kerala Flood Risk & Live Alerts': 'കേരള പ്രളയ സാധ്യത & തത്സമയ മുന്നറിയിപ്പുകൾ',
+    'Check AI-assisted flood risk zones, KSDMA advisories, and blocked roads across your district — even offline.':
+        'ജില്ലയിലെ പ്രളയ സാധ്യതാ മേഖലകളും KSDMA നിർദ്ദേശങ്ങളും റോഡ് തടസ്സങ്ങളും ഓഫ്‌ലൈനായും പരിശോധിക്കുക.',
+    'Shelters, Reporting & 2-Tap SOS': 'ക്യാമ്പുകൾ, റിപ്പോർട്ടിംഗ് & 2-ടാപ്പ് SOS',
+    'Locate open relief camps with live bed availability, queue incidents offline, and trigger 112 SOS in two taps.':
+        'തുറന്ന ദുരിതാശ്വാസ ക്യാമ്പുകൾ കണ്ടെത്തുക, ഓഫ്‌ലൈനിൽ റിപ്പോർട്ട് ചെയ്യുക, 112 SOS വിളിക്കുക.',
+    'Choose Your Role in ResQ': 'ResQ-ൽ നിങ്ങളുടെ റോൾ തിരഞ്ഞെടുക്കുക',
+    'Tailor your home dashboard and tools for Citizens, Volunteers, NGOs, Authorities, or Donors.':
+        'പൗരന്മാർ, വളണ്ടിയർമാർ, എൻ.ജി.ഒ, അധികാരികൾ, ദാതാക്കൾ എന്നിവർക്കായി ഹോം സ്ക്രീൻ ക്രമീകരിക്കുക.',
+    'Ashtamudi & basin-level flood outlook': 'അഷ്ടമുടി & നദീതട പ്രളയ നിരീക്ഷണം',
+    'Verified KSDMA advisories & road blocks': 'സ്ഥിരീകരിച്ച KSDMA നിർദ്ദേശങ്ങളും റോഡ് തടസ്സങ്ങളും',
+    'Cached regional risk updates offline': 'ഓഫ്‌ലൈനിൽ സേവ് ചെയ്ത പ്രളയ വിവരങ്ങൾ',
+    'Road-following directions to open camps': 'ക്യാമ്പുകളിലേക്കുള്ള റോഡ് വഴികാട്ടി',
+    'GPS-tagged incident queue even without network': 'ഇന്റർനെറ്റില്ലാതെ GPS റിപ്പോർട്ടുകൾ',
+    '1-tap SOS dock with 112, 1077 & 108 helplines': '112, 1077, 108 നമ്പറുകളുള്ള 1-ടാപ്പ് SOS',
+
+    // Auth
+    'Welcome back': 'വീണ്ടും സ്വാഗതം',
+    'Create your ResQ account': 'നിങ്ങളുടെ ResQ അക്കൗണ്ട് നിർമ്മിക്കുക',
+    'Account role': 'അക്കൗണ്ട് റോൾ',
+    'Change': 'മാറ്റുക',
+    'This field is required': 'ഈ വിവരം നിർബന്ധമാണ്',
+    'Phone Number': 'ഫോൺ നമ്പർ',
+    'Area / Panchayat (Kerala)': 'പ്രദേശം / പഞ്ചായത്ത് (കേരളം)',
+    'Continue as Emergency Guest': 'അടിയന്തര അതിഥിയായി തുടരുക',
+    'Choose Your Account Role': 'അക്കൗണ്ട് റോൾ തിരഞ്ഞെടുക്കുക',
+    'Select Your Role': 'നിങ്ങളുടെ റോൾ തിരഞ്ഞെടുക്കുക',
+    'Tailors your dashboard and relief tools.': 'നിങ്ങളുടെ ഡാഷ്‌ബോർഡും സഹായ ഉപകരണങ്ങളും ക്രമീകരിക്കുന്നു.',
+
+    // Risk & Home
+    'Low Risk': 'കുറഞ്ഞ സാധ്യത',
+    'LOW RISK': 'കുറഞ്ഞ സാധ്യത',
+    'Medium Risk': 'മിതമായ സാധ്യത',
+    'MEDIUM RISK': 'മിതമായ സാധ്യത',
+    'High Risk': 'ഉയർന്ന അപകടസാധ്യത',
+    'HIGH RISK': 'ഉയർന്ന അപകടസാധ്യത',
+    'Normal': 'സാധാരണം',
+    'Elevated': 'ജാഗ്രത',
+    'Critical Alert': 'അതീവ ജാഗ്രത',
+    'AI-assisted classification, not an exact prediction':
+        'AI സഹായത്തോടെയുള്ള വർഗ്ഗീകരണം, കൃത്യമായ പ്രവചനമല്ല',
+    'What to do now': 'ഇപ്പോൾ ചെയ്യേണ്ടത്',
+    'Keep emergency kit ready': 'അടിയന്തര കിറ്റ് തയ്യാറാക്കി വയ്ക്കുക',
+    'Avoid low-lying ferry roads': 'താഴ്ന്ന പ്രദേശങ്ങളിലെ ഫെറി റോഡുകൾ ഒഴിവാക്കുക',
+    'Monitor KSDMA advisories daily': 'ദിവസവും KSDMA നിർദ്ദേശങ്ങൾ ശ്രദ്ധിക്കുക',
+    'Keep emergency numbers saved offline': 'അടിയന്തര നമ്പറുകൾ ഓഫ്‌ലൈനിൽ സൂക്ഷിക്കുക',
+    'Move to nearest open shelter now': 'അടുത്തുള്ള തുറന്ന ക്യാമ്പിലേക്ക് ഉടൻ മാറുക',
+    'Switch off mains & keep 112 ready': 'മെയിൻ സ്വിച്ച് ഓഫ് ചെയ്ത് 112 തയ്യാറാക്കുക',
+    'Safety Guide': 'സുരക്ഷാ ഗൈഡ്',
+    'Live Layers': 'തത്സമയ ലെയറുകൾ',
+    'Risk zones, shelters & blocked roads': 'അപകട മേഖലകൾ, ക്യാമ്പുകൾ & അടച്ച റോഡുകൾ',
+    'No regional updates': 'പ്രാദേശിക വിവരങ്ങൾ ലഭ്യമല്ല',
+    'Pull down or restore mock data to view flood status.':
+        'പ്രളയ വിവരങ്ങൾ കാണാൻ താഴേക്ക് വലിക്കുക അല്ലെങ്കിൽ ഡാറ്റ പുനഃസ്ഥാപിക്കുക.',
+    'Kollam — Ashtamudi Basin': 'കൊല്ലം — അഷ്ടമുടി തടം',
+    'Kollam – Ashtamudi Basin': 'കൊല്ലം – അഷ്ടമുടി തടം',
+    'Kallada river water level is rising steadily after sustained monsoon inflow. Keep emergency kit ready and avoid low-lying ferry roads.':
+        'മഴയെത്തുടർന്ന് കല്ലടയാറ്റിലെ ജലനിരപ്പ് ഉയരുന്നു. അടിയന്തര കിറ്റ് തയ്യാറാക്കുക, താഴ്ന്ന ഫെറി റോഡുകൾ ഒഴിവാക്കുക.',
+    'Backwater flow is steady across Kollam. Continue regular travel while keeping emergency contacts saved.':
+        'കൊല്ലത്തെ ജലപ്രവാഹം സാധാരണ നിലയിലാണ്. അടിയന്തര നമ്പറുകൾ കയ്യിൽ കരുതുക.',
+    'Rapid inflow reported along Kallada and Munroe Island belts. Move to higher ground or an open relief camp.':
+        'കല്ലട, മൺറോത്തുരുത്ത് മേഖലകളിൽ ജലനിരപ്പ് വേഗത്തിൽ ഉയരുന്നു. ഉയർന്ന സ്ഥലത്തേക്കോ ക്യാമ്പിലേക്കോ മാറുക.',
+    'Volunteer Dispatch Ready': 'വളണ്ടിയർ സേവനം തയ്യാർ',
+    'NGO Camp Operations': 'എൻ.ജി.ഒ ക്യാമ്പ് ഏകോപനം',
+    'KSDMA Incident Command': 'KSDMA കൺട്രോൾ സെന്റർ',
+    'Featured Verified Relief Fund': 'പ്രധാന ദുരിതാശ്വാസ ഫണ്ട്',
+
+    // Help Hub
+    'Help & Relief Hub': 'സഹായ & ദുരിതാശ്വാസ കേന്ദ്രം',
+    'Kollam District Support': 'കൊല്ലം ജില്ലാ സഹായം',
+    'Kerala Relief Services': 'കേരള ദുരിതാശ്വാസ സേവനങ്ങൾ',
+    'Access open shelters, offline safety guides, verified alerts & relief campaigns.':
+        'തുറന്ന ക്യാമ്പുകൾ, ഓഫ്‌ലൈൻ സുരക്ഷാ ഗൈഡുകൾ, മുന്നറിയിപ്പുകൾ എന്നിവ ലഭ്യമാക്കുക.',
+    'RELIEF SERVICES': 'ദുരിതാശ്വാസ സേവനങ്ങൾ',
+    'Shelter Locator': 'അഭയകേന്ദ്രം തിരയൽ',
+    'Health & Flood Safety Guides': 'ആരോഗ്യ & പ്രളയ സുരക്ഷാ ഗൈഡുകൾ',
+    'Offline manual': 'ഓഫ്‌ലൈൻ ഗൈഡ്',
+    'Cached offline': 'ഓഫ്‌ലൈനിൽ ലഭ്യം',
+    'First aid, water safety & electrical precautions':
+        'പ്രഥമ ശുശ്രൂഷ, കുടിവെള്ള സുരക്ഷ & വൈദ്യുത മുൻകരുതലുകൾ',
+    'Emergency Alerts': 'അടിയന്തര മുന്നറിയിപ്പുകൾ',
+    'Verified Relief Donations': 'സ്ഥിരീകരിച്ച ദുരിതാശ്വാസ സംഭാവനകൾ',
+    'Audited': 'ഓഡിറ്റ് ചെയ്തത്',
+    'Volunteer Onboarding & Task Feed': 'വളണ്ടിയർ രജിസ്ട്രേഷൻ & ദൗത്യങ്ങൾ',
+    'NGO Relief Coordination': 'എൻ.ജി.ഒ ദുരിതാശ്വാസ ഏകോപനം',
+    'Authority Command Dashboard': 'അധികാരി കമാൻഡ് ഡാഷ്‌ബോർഡ്',
+    'Kerala Emergency Helplines': 'കേരള അടിയന്തര ഹെൽപ്പ്‌ലൈനുകൾ',
+    '112 SOS • 1077 District Control • 108 Ambulance': '112 SOS • 1077 കൺട്രോൾ റൂം • 108 ആംബുലൻസ്',
+    'Available': 'ലഭ്യം',
+    'Paused': 'താൽക്കാലികമായി നിർത്തി',
+
+    // SOS & Status Badges
+    'Emergency SOS': 'അടിയന്തര SOS',
+    'Confirm & Broadcast SOS Now': 'ഇപ്പോൾ SOS സന്ദേശം അയയ്ക്കുക',
+    'Share Live GPS': 'തത്സമയ GPS പങ്കിടുക',
+    'GPS Shared': 'GPS പങ്കിട്ടു',
+    'Alert Family (3)': 'കുടുംബത്തെ അറിയിക്കുക (3)',
+    '3 Contacts Alerted': '3 പേരെ അറിയിച്ചു',
+    'Direct Kerala Helplines (Tap to Call)': 'നേരിട്ടുള്ള കേരള ഹെൽപ്പ്‌ലൈനുകൾ (വിളിക്കാൻ ടാപ്പ് ചെയ്യുക)',
+    'Offline mode • Cached maps & shelters active': 'ഓഫ്‌ലൈൻ മോഡ് • സേവ് ചെയ്ത മാപ്പും ക്യാമ്പുകളും സജീവം',
+    'Go Online': 'ഓൺലൈനിലേക്ക്',
+    'Sync': 'സിങ്ക്',
+    'Verified': 'സ്ഥിരീകരിച്ചത്',
+    'Community': 'കമ്മ്യൂണിറ്റി',
+    'Unverified': 'സ്ഥിരീകരിക്കാത്തത്',
+
+    // Map & Navigation
+    'Nearest open camp': 'അടുത്തുള്ള തുറന്ന ക്യാമ്പ്',
+    'Navigate': 'നാവിഗേറ്റ്',
+    'Walk': 'നടത്തം',
+    'Drive': 'വാഹനം',
+    'Steps': 'വഴി ഘട്ടങ്ങൾ',
+    'Google Maps': 'ഗൂഗിൾ മാപ്സ്',
+    'Turn-by-Turn Directions': 'ഘട്ടം ഘട്ടമായുള്ള വഴികാട്ടി',
+    'My Location': 'എന്റെ സ്ഥലം',
+    'Risk Zones': 'അപകട മേഖലകൾ',
+    'Blocked Roads': 'അടച്ച റോഡുകൾ',
+    'Incidents': 'സംഭവങ്ങൾ',
+
+    // Offline & Locality
+    'Kollam, Kerala': 'കൊല്ലം, കേരളം',
+    'Thevally, Kollam': 'തേവള്ളി, കൊല്ലം',
+    'Chinnakada, Kollam': 'ചിന്നക്കട, കൊല്ലം',
+    'Kadappakada, Kollam': 'കടപ്പാക്കട, കൊല്ലം',
+    'Ashtamudi Basin, Kollam': 'അഷ്ടമുടി തടം, കൊല്ലം',
+    'Kottarakkara, Kollam': 'കൊട്ടാരക്കര, കൊല്ലം',
+    'Paravur, Kollam': 'പരവൂർ, കൊല്ലം',
+    'Karunagappally, Kollam': 'കരുനാഗപ്പള്ളി, കൊല്ലം',
+
+    // Common Actions & Alerts
+    'Refresh': 'പുതുക്കുക',
+    'Retry': 'വീണ്ടും ശ്രമിക്കുക',
+    'Saved Offline': 'ഓഫ്‌ലൈനിൽ സേവ് ചെയ്തു',
+    'Submit': 'സമർപ്പിക്കുക',
+    'Volunteer Hub': 'വളണ്ടിയർ ഹബ്',
+    'Health & Safety Guides': 'ആരോഗ്യ & സുരക്ഷാ ഗൈഡുകൾ',
+    'Relief Donations': 'ദുരിതാശ്വാസ സംഭാവനകൾ',
+    'Authority Dashboard': 'അധികാരി ഡാഷ്‌ബോർഡ്',
+    'NGO Relief Command': 'എൻ.ജി.ഒ കൺട്രോൾ റൂം',
+    'Account Role & Mode': 'അക്കൗണ്ട് റോളും മോഡും',
+    'Preferences & Controls': 'ക്രമീകരണങ്ങൾ',
+    'Offline Mode Preview': 'ഓഫ്‌ലൈൻ മോഡ് പ്രിവ്യൂ',
+    'ROLE & SIMULATION CONTROLS': 'റോളും സിമുലേഷൻ നിയന്ത്രണങ്ങളും',
+    'Active Role': 'സജീവ റോൾ',
+    'Simulate Offline Mode': 'ഓഫ്‌ലൈൻ മോഡ് പരീക്ഷണം',
+    'Offline banner active • Reports saved locally': 'ഓഫ്‌ലൈൻ ബാനർ സജീവം • റിപ്പോർട്ടുകൾ ഫോണിൽ സേവ് ചെയ്യുന്നു',
+    'Online • Real-time sync enabled': 'ഓൺലൈൻ • തത്സമയ സിങ്ക് സജീവം',
+    'Flood Risk Preview (Home Hero)': 'പ്രളയ സാധ്യത പ്രിവ്യൂ (ഹോം)',
+    'UI State Preview (All Screens)': 'UI അവസ്ഥാ പ്രിവ്യൂ (എല്ലാ പേജുകളും)',
+    'Skeleton': 'ലോഡിംഗ്',
+    'Empty': 'ശൂന്യം',
+    'Error': 'പിശക്',
+    'Low': 'കുറഞ്ഞത്',
+    'Medium': 'മിതമായത്',
+    'High': 'ഉയർന്നത്',
+    'Emergency Contacts': 'അടിയന്തര നമ്പറുകൾ',
+    '3 Kerala contacts saved': '3 കേരള നമ്പറുകൾ സേവ് ചെയ്തു',
+    'Medical & Accessibility Info': 'ആരോഗ്യ & പ്രവേശനക്ഷമത വിവരങ്ങൾ',
+    'Light theme active': 'ലൈറ്റ് തീം സജീവം',
+    'Dark theme active': 'ഡാർക്ക് തീം സജീവം',
+    'Cached Offline Packs': 'സേവ് ചെയ്ത ഓഫ്‌ലൈൻ പാക്കുകൾ',
+    'Invalid characters detected': 'അസാധുവായ അക്ഷരങ്ങൾ കണ്ടെത്തി',
+    'Enter a valid email or 10-digit phone': 'ശരിയായ ഇമെയിൽ അല്ലെങ്കിൽ 10 അക്ക ഫോൺ നമ്പർ നൽകുക',
+    'Password must be at least 6 characters': 'പാസ്‌വേഡ് കുറഞ്ഞത് 6 അക്ഷരങ്ങളായിരിക്കണം',
+  };
+
+  static const Map<String, String> _fallbackTerms = {
+    'Kollam': 'കൊല്ലം',
+    'Kerala': 'കേരളം',
+    'Flood': 'പ്രളയം',
+    'Risk': 'അപകടസാധ്യത',
+    'Low': 'കുറഞ്ഞത്',
+    'Medium': 'മിതമായത്',
+    'High': 'ഉയർന്നത്',
+    'Shelter': 'അഭയകേന്ദ്രം',
+    'Shelters': 'അഭയകേന്ദ്രങ്ങൾ',
+    'Open': 'തുറന്നിരിക്കുന്നു',
+    'Full': 'നിറഞ്ഞു',
+    'Filling Fast': 'വേഗം നിറയുന്നു',
+    'Offline': 'ഓഫ്‌ലൈൻ',
+    'Online': 'ഓൺലൈൻ',
+    'Map': 'മാപ്പ്',
+    'Alerts': 'മുന്നറിയിപ്പുകൾ',
+    'Alert': 'മുന്നറിയിപ്പ്',
+    'Verified': 'സ്ഥിരീകരിച്ചത്',
+    'Urgent': 'അടിയന്തരം',
+    'Active': 'സജീവം',
+    'Navigate': 'നാവിഗേറ്റ്',
+    'Directions': 'വഴികാട്ടി',
+    'Close': 'അടയ്ക്കുക',
+    'Cancel': 'റദ്ദാക്കുക',
+    'Save': 'സേവ് ചെയ്യുക',
+    'Update': 'പുതുക്കുക',
+    'Submit': 'സമർപ്പിക്കുക',
+    'Back': 'തിരികെ',
+    'Help': 'സഹായം',
+    'Profile': 'പ്രൊഫൈൽ',
+    'Report': 'റിപ്പോർട്ട്',
+    'Loading': 'ലോഡ് ചെയ്യുന്നു',
+  };
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {
@@ -53,15 +632,15 @@ class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> 
 
   @override
   Future<AppLocalizations> load(Locale locale) {
-    final cached = AppLocalizations._cache[locale.languageCode];
-    if (cached != null) {
-      final loc = AppLocalizations(locale).._localizedStrings = cached;
-      return SynchronousFuture<AppLocalizations>(loc);
-    }
-    final localizations = AppLocalizations(locale);
-    return localizations.load().then((_) => localizations);
+    return SynchronousFuture<AppLocalizations>(AppLocalizations(locale));
   }
 
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;
+}
+
+/// Concise BuildContext helper for zero-boilerplate localization (`context.tr('...')`).
+extension ResqLocalizationContext on BuildContext {
+  AppLocalizations get loc => AppLocalizations.of(this);
+  String tr(String text) => loc.tr(text);
 }

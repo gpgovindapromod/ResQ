@@ -1,14 +1,21 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/mock_data.dart';
 import '../models/app_models.dart';
 
-/// Central UI-only mock state for roles, offline mode, queued reports, and state previews.
+/// Central offline-first state for roles, offline mode, cached reports, and relief workflows.
 class AppStateService extends ChangeNotifier {
   AppStateService._();
   static final AppStateService instance = AppStateService._();
 
   static const String _rolePrefKey = 'selected_user_role';
+  static const String _userNameKey = 'offline_user_name';
+  static const String _userLocationKey = 'offline_user_location';
+  static const String _riskLevelKey = 'offline_risk_level';
+  static const String _incidentsKey = 'offline_incidents_v1';
+  static const String _volunteerAvailKey = 'offline_volunteer_available';
+  static const String _volunteerSkillsKey = 'offline_volunteer_skills';
 
   UserRole _role = UserRole.citizen;
   bool _isOffline = false;
@@ -80,6 +87,7 @@ class AppStateService extends ChangeNotifier {
   void setRiskLevel(RiskLevel level) {
     _riskLevel = level;
     notifyListeners();
+    _saveString(_riskLevelKey, level.name);
   }
   List<IncidentItem> get incidents => List.unmodifiable(_incidents);
   List<ShelterInfo> get shelters => List.unmodifiable(_shelters);
@@ -98,6 +106,73 @@ class AppStateService extends ChangeNotifier {
           orElse: () => UserRole.citizen,
         );
       }
+
+      final savedName = prefs.getString(_userNameKey);
+      if (savedName != null && savedName.isNotEmpty) userName = savedName;
+
+      final savedLocation = prefs.getString(_userLocationKey);
+      if (savedLocation != null && savedLocation.isNotEmpty) userLocation = savedLocation;
+
+      final savedRisk = prefs.getString(_riskLevelKey);
+      if (savedRisk != null) {
+        _riskLevel = RiskLevel.values.firstWhere(
+          (r) => r.name == savedRisk,
+          orElse: () => RiskLevel.medium,
+        );
+      }
+
+      final savedAvail = prefs.getBool(_volunteerAvailKey);
+      if (savedAvail != null) volunteerAvailable = savedAvail;
+
+      final savedSkills = prefs.getStringList(_volunteerSkillsKey);
+      if (savedSkills != null) {
+        volunteerSkills
+          ..clear()
+          ..addAll(savedSkills);
+      }
+
+      final rawIncidents = prefs.getString(_incidentsKey);
+      _incidents
+        ..clear()
+        ..addAll(MockData.incidents);
+      if (rawIncidents != null && rawIncidents.isNotEmpty) {
+        final decoded = jsonDecode(rawIncidents);
+        if (decoded is List) {
+          final restored = decoded
+              .whereType<Map<String, dynamic>>()
+              .map(IncidentItem.fromJson)
+              .toList();
+          if (restored.isNotEmpty) {
+            _incidents
+              ..clear()
+              ..addAll(restored);
+          }
+        }
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _saveString(String key, String value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, value);
+    } catch (_) {}
+  }
+
+  Future<void> _persistIncidents() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = jsonEncode(_incidents.map((e) => e.toJson()).toList());
+      await prefs.setString(_incidentsKey, encoded);
+    } catch (_) {}
+  }
+
+  Future<void> _persistVolunteer() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_volunteerAvailKey, volunteerAvailable);
+      await prefs.setStringList(_volunteerSkillsKey, volunteerSkills.toList());
     } catch (_) {}
   }
 
@@ -121,14 +196,21 @@ class AppStateService extends ChangeNotifier {
   }
 
   void updateProfile({required String name, required String location}) {
-    if (name.trim().isNotEmpty) userName = name.trim();
-    if (location.trim().isNotEmpty) userLocation = location.trim();
+    if (name.trim().isNotEmpty) {
+      userName = name.trim();
+      _saveString(_userNameKey, userName);
+    }
+    if (location.trim().isNotEmpty) {
+      userLocation = location.trim();
+      _saveString(_userLocationKey, userLocation);
+    }
     notifyListeners();
   }
 
   void setVolunteerAvailability(bool available) {
     volunteerAvailable = available;
     notifyListeners();
+    _persistVolunteer();
   }
 
   void toggleVolunteerSkill(String skill) {
@@ -138,11 +220,13 @@ class AppStateService extends ChangeNotifier {
       volunteerSkills.add(skill);
     }
     notifyListeners();
+    _persistVolunteer();
   }
 
   void addIncident(IncidentItem item) {
     _incidents.insert(0, item);
     notifyListeners();
+    _persistIncidents();
   }
 
   void syncOfflineIncidents() {
@@ -153,6 +237,7 @@ class AppStateService extends ChangeNotifier {
     }
     _isOffline = false;
     notifyListeners();
+    _persistIncidents();
   }
 
   void toggleTaskAccepted(String taskId) {
@@ -176,6 +261,7 @@ class AppStateService extends ChangeNotifier {
         assignedTeam: team,
       );
       notifyListeners();
+      _persistIncidents();
     }
   }
 

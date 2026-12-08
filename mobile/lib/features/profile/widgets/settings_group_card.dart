@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/localization/app_localizations.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/resq_card.dart';
 
@@ -48,26 +49,28 @@ class SettingsGroupCard extends StatelessWidget {
                   horizontal: AppTokens.s16,
                   vertical: AppTokens.s4,
                 ),
-                leading: CircleAvatar(
-                  radius: 18,
-                  backgroundColor: cs.surfaceContainerHigh,
-                  child: Icon(item.icon, color: cs.primary, size: 20),
+                leading: ResqSquircleIcon(
+                  icon: item.icon,
+                  size: 40,
+                  iconSize: 20,
+                  backgroundColor: cs.primaryContainer,
+                  foregroundColor: cs.onPrimaryContainer,
                 ),
-                title: Text(item.title, style: theme.textTheme.titleSmall),
+                title: Text(context.tr(item.title), style: theme.textTheme.titleSmall),
                 subtitle: item.subtitle != null
-                    ? Text(item.subtitle!, style: theme.textTheme.bodySmall)
+                    ? Text(context.tr(item.subtitle!), style: theme.textTheme.bodySmall)
                     : null,
                 trailing: item.hasSwitch
                     ? Semantics(
                         label: item.title,
                         child: Switch(value: item.switchValue, onChanged: item.onChanged),
                       )
-                    : Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                    : const ResqTrailingArrow(),
                 onTap: item.hasSwitch
                     ? () => item.onChanged?.call(!item.switchValue)
                     : item.onTap,
               ),
-              if (index < items.length - 1) const Divider(indent: 64),
+              if (index < items.length - 1) const Divider(indent: 68),
             ],
           );
         }),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/data/mock_data.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -158,7 +159,7 @@ class HelpHubScreen extends StatelessWidget {
                                     const SizedBox(width: AppTokens.s8),
                                     Flexible(
                                       child: Text(
-                                        isCitizen ? 'Kollam District Support' : 'Active Role: ${role.label}',
+                                        context.tr(isCitizen ? 'Kollam District Support' : 'Active Role: ${role.label}'),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: theme.textTheme.labelSmall?.copyWith(color: c.onHeader),
@@ -174,14 +175,14 @@ class HelpHubScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: AppTokens.s12),
                         Text(
-                          isCitizen ? 'Kerala Relief Services' : '${role.label} Command Hub',
+                          context.tr(isCitizen ? 'Kerala Relief Services' : '${role.label} Command Hub'),
                           style: theme.textTheme.headlineSmall?.copyWith(color: c.onHeader),
                         ),
                         const SizedBox(height: AppTokens.s4),
                         Text(
-                          isCitizen
+                          context.tr(isCitizen
                               ? 'Access open shelters, offline safety guides, verified alerts & relief campaigns.'
-                              : role.summary,
+                              : role.summary),
                           style: theme.textTheme.bodySmall?.copyWith(color: c.onHeaderMuted),
                         ),
                       ],
@@ -192,7 +193,7 @@ class HelpHubScreen extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          'RELIEF SERVICES',
+                          context.tr('RELIEF SERVICES'),
                           style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant),
                         ),
                       ),
@@ -203,7 +204,7 @@ class HelpHubScreen extends StatelessWidget {
                           borderRadius: AppTokens.borderRadiusPill,
                         ),
                         child: Text(
-                          '${tiles.length} Modules',
+                          context.tr('${tiles.length} Modules'),
                           style: theme.textTheme.labelSmall?.copyWith(color: cs.onPrimaryContainer),
                         ),
                       ),
@@ -263,24 +264,21 @@ class _HubCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: iconBg,
-              borderRadius: AppTokens.borderRadiusSm,
-            ),
-            alignment: Alignment.center,
-            child: Icon(icon, color: iconFg, size: 24),
+          ResqSquircleIcon(
+            icon: icon,
+            size: 48,
+            iconSize: 24,
+            backgroundColor: iconBg,
+            foregroundColor: iconFg,
           ),
           const SizedBox(width: AppTokens.s12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: theme.textTheme.titleMedium),
+                Text(context.tr(title), style: theme.textTheme.titleMedium),
                 const SizedBox(height: AppTokens.s4),
-                Text(subtitle, style: theme.textTheme.bodySmall),
+                Text(context.tr(subtitle), style: theme.textTheme.bodySmall),
                 if (badge != null) ...[
                   const SizedBox(height: AppTokens.s8),
                   badge!,
@@ -289,16 +287,7 @@ class _HubCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: AppTokens.s8),
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            alignment: Alignment.center,
-            child: Icon(Icons.arrow_forward_rounded, size: 18, color: accent),
-          ),
+          ResqTrailingArrow(accent: accent),
         ],
       ),
     );

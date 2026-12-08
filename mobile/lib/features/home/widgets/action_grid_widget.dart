@@ -43,7 +43,7 @@ class ActionGridWidget extends StatelessWidget {
         onTap: onOpenReport,
       ),
       (
-        title: 'Safety Guide',
+        title: loc.tr('Safety Guide'),
         icon: Icons.health_and_safety_rounded,
         iconBg: isDark ? c.riskLowBg : c.riskLow,
         iconFg: isDark ? c.riskLowText : c.onHeader,
@@ -84,7 +84,7 @@ class ActionGridWidget extends StatelessWidget {
                           padding: const EdgeInsets.all(AppTokens.s8),
                           child: Chip(
                             avatar: Icon(Icons.layers_rounded, size: 16, color: cs.onPrimaryContainer),
-                            label: const Text('Live Layers'),
+                            label: Text(loc.tr('Live Layers')),
                             backgroundColor: cs.primaryContainer,
                             visualDensity: VisualDensity.compact,
                           ),
@@ -97,15 +97,12 @@ class ActionGridWidget extends StatelessWidget {
                   padding: const EdgeInsets.all(AppTokens.s12),
                   child: Row(
                     children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: isDark ? c.infoBg : c.headerBg,
-                          borderRadius: AppTokens.borderRadiusSm,
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(Icons.map_rounded, color: isDark ? c.infoText : c.onHeader, size: 22),
+                      ResqSquircleIcon(
+                        icon: Icons.map_rounded,
+                        size: 42,
+                        iconSize: 22,
+                        backgroundColor: isDark ? c.infoBg : c.headerBg,
+                        foregroundColor: isDark ? c.infoText : c.onHeader,
                       ),
                       const SizedBox(width: AppTokens.s12),
                       Expanded(
@@ -114,22 +111,13 @@ class ActionGridWidget extends StatelessWidget {
                           children: [
                             Text(loc.translate('view_risk_map'), style: theme.textTheme.titleMedium),
                             Text(
-                              'Risk zones, shelters & blocked roads',
+                              loc.tr('Risk zones, shelters & blocked roads'),
                               style: theme.textTheme.bodySmall,
                             ),
                           ],
                         ),
                       ),
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: cs.primary.withValues(alpha: 0.12),
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(Icons.arrow_forward_rounded, size: 18, color: cs.primary),
-                      ),
+                      const ResqTrailingArrow(),
                     ],
                   ),
                 ),
@@ -234,15 +222,12 @@ class _QuickTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: AppTokens.borderRadiusSm,
-                ),
-                alignment: Alignment.center,
-                child: Icon(icon, color: iconFg, size: 21),
+              ResqSquircleIcon(
+                icon: icon,
+                size: 42,
+                iconSize: 21,
+                backgroundColor: iconBg,
+                foregroundColor: iconFg,
               ),
               const SizedBox(height: AppTokens.s8),
               Text(

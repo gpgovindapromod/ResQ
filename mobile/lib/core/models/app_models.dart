@@ -100,6 +100,50 @@ class IncidentItem {
       assignedTeam: assignedTeam ?? this.assignedTeam,
     );
   }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'id': id,
+      'type': type.name,
+      'title': title,
+      'area': area,
+      'description': description,
+      'timestamp': timestamp,
+      'lat': location.latitude,
+      'lng': location.longitude,
+      'verification': verification.name,
+      'savedOffline': savedOffline,
+      'status': status,
+      'assignedTeam': assignedTeam,
+    };
+  }
+
+  factory IncidentItem.fromJson(Map<String, dynamic> json) {
+    final typeName = json['type'] as String? ?? IncidentType.flood.name;
+    final verName = json['verification'] as String? ?? VerificationStatus.community.name;
+    return IncidentItem(
+      id: json['id'] as String? ?? '',
+      type: IncidentType.values.firstWhere(
+        (t) => t.name == typeName,
+        orElse: () => IncidentType.flood,
+      ),
+      title: json['title'] as String? ?? '',
+      area: json['area'] as String? ?? '',
+      description: json['description'] as String? ?? '',
+      timestamp: json['timestamp'] as String? ?? '',
+      location: LatLng(
+        (json['lat'] as num?)?.toDouble() ?? 8.8932,
+        (json['lng'] as num?)?.toDouble() ?? 76.6141,
+      ),
+      verification: VerificationStatus.values.firstWhere(
+        (v) => v.name == verName,
+        orElse: () => VerificationStatus.community,
+      ),
+      savedOffline: json['savedOffline'] as bool? ?? false,
+      status: json['status'] as String? ?? 'Active',
+      assignedTeam: json['assignedTeam'] as String?,
+    );
+  }
 }
 
 enum ShelterAvailability { open, fillingFast, full }

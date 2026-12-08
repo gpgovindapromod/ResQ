@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/routes/app_router.dart';
 import '../../core/services/app_state_service.dart';
@@ -98,7 +99,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   foregroundColor: c.onHeader,
                   minimumSize: const Size(AppTokens.minTouchTarget, AppTokens.minTouchTarget),
                 ),
-                child: const Text('Skip'),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 88),
+                  child: Text(
+                    context.tr('Skip'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ),
             ),
         ],
@@ -160,7 +168,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                               border: Border.all(color: c.headerActionBorder),
                                             ),
                                             child: Text(
-                                              slide.badge,
+                                              context.tr(slide.badge),
                                               style: theme.textTheme.labelSmall?.copyWith(
                                                 color: c.onHeader,
                                                 letterSpacing: 0.8,
@@ -168,7 +176,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                             ),
                                           ),
                                           Text(
-                                            'Step ${index + 1} of ${_slides.length}',
+                                            context.tr('Step ${index + 1} of ${_slides.length}'),
                                             style: theme.textTheme.labelSmall?.copyWith(
                                               color: c.onHeaderMuted,
                                             ),
@@ -201,7 +209,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                           const SizedBox(width: AppTokens.s16),
                                           Expanded(
                                             child: Text(
-                                              slide.title,
+                                              context.tr(slide.title),
                                               style: theme.textTheme.headlineSmall?.copyWith(
                                                 color: c.onHeader,
                                               ),
@@ -211,7 +219,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                       ),
                                       const SizedBox(height: AppTokens.s12),
                                       Text(
-                                        slide.subtitle,
+                                        context.tr(slide.subtitle),
                                         style: theme.textTheme.bodyMedium?.copyWith(
                                           color: c.onHeaderMuted,
                                         ),
@@ -229,7 +237,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'WHAT YOU CAN DO',
+                                    context.tr('WHAT YOU CAN DO'),
                                     style: theme.textTheme.labelMedium?.copyWith(
                                       color: cs.onSurfaceVariant,
                                     ),
@@ -256,7 +264,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                           ),
                                           const SizedBox(width: AppTokens.s12),
                                           Expanded(
-                                            child: Text(h.text, style: theme.textTheme.bodyLarge),
+                                            child: Text(context.tr(h.text), style: theme.textTheme.bodyLarge),
                                           ),
                                         ],
                                       ),
@@ -304,14 +312,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                role.label,
+                                                context.tr(role.label),
                                                 style: theme.textTheme.titleMedium?.copyWith(
                                                   color: selected ? cs.onPrimaryContainer : cs.onSurface,
                                                 ),
                                               ),
                                               const SizedBox(height: AppTokens.s4),
                                               Text(
-                                                role.summary,
+                                                context.tr(role.summary),
                                                 style: theme.textTheme.bodySmall?.copyWith(
                                                   color: selected
                                                       ? cs.onPrimaryContainer
@@ -373,7 +381,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                     duration: const Duration(milliseconds: 260),
                                     curve: Curves.easeOutCubic,
                                   ),
-                          child: Text(isLast ? 'Continue as ${_selectedRole.label}' : 'Next'),
+                          child: Text(context.tr(isLast ? 'Continue as ${_selectedRole.label}' : 'Next')),
                         ),
                       ),
                     ],

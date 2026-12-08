@@ -172,7 +172,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 children: [
                   ProfileHeader(state: state),
                   const SizedBox(height: AppTokens.s24),
-                  Text('ROLE & SIMULATION CONTROLS', style: theme.textTheme.labelMedium),
+                  Text(context.tr('ROLE & SIMULATION CONTROLS'), style: theme.textTheme.labelMedium),
                   const SizedBox(height: AppTokens.s8),
                   SettingsGroupCard(
                     items: [
@@ -199,31 +199,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Flood Risk Preview (Home Hero)', style: theme.textTheme.titleSmall),
+                        Text(context.tr('Flood Risk Preview (Home Hero)'), style: theme.textTheme.titleSmall),
                         const SizedBox(height: AppTokens.s8),
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: SegmentedButton<RiskLevel>(
-                            segments: const [
-                              ButtonSegment(value: RiskLevel.low, label: Text('Low')),
-                              ButtonSegment(value: RiskLevel.medium, label: Text('Medium')),
-                              ButtonSegment(value: RiskLevel.high, label: Text('High')),
+                            segments: [
+                              ButtonSegment(value: RiskLevel.low, label: Text(context.tr('Low'))),
+                              ButtonSegment(value: RiskLevel.medium, label: Text(context.tr('Medium'))),
+                              ButtonSegment(value: RiskLevel.high, label: Text(context.tr('High'))),
                             ],
                             selected: {state.riskLevel},
                             onSelectionChanged: (v) => state.setRiskLevel(v.first),
                           ),
                         ),
                         const SizedBox(height: AppTokens.s16),
-                        Text('UI State Preview (All Screens)', style: theme.textTheme.titleSmall),
+                        Text(context.tr('UI State Preview (All Screens)'), style: theme.textTheme.titleSmall),
                         const SizedBox(height: AppTokens.s8),
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: SegmentedButton<MockViewState>(
-                            segments: const [
-                              ButtonSegment(value: MockViewState.normal, label: Text('Normal')),
-                              ButtonSegment(value: MockViewState.loading, label: Text('Skeleton')),
-                              ButtonSegment(value: MockViewState.empty, label: Text('Empty')),
-                              ButtonSegment(value: MockViewState.error, label: Text('Error')),
+                            segments: [
+                              ButtonSegment(value: MockViewState.normal, label: Text(context.tr('Normal'))),
+                              ButtonSegment(value: MockViewState.loading, label: Text(context.tr('Skeleton'))),
+                              ButtonSegment(value: MockViewState.empty, label: Text(context.tr('Empty'))),
+                              ButtonSegment(value: MockViewState.error, label: Text(context.tr('Error'))),
                             ],
                             selected: {state.viewState},
                             onSelectionChanged: (v) => state.setViewState(v.first),

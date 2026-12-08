@@ -41,12 +41,13 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   String? _validateRequired(String? value) {
+    final loc = AppLocalizations.of(context);
     if (value == null || value.trim().isEmpty) {
-      return 'This field is required';
+      return loc.tr('This field is required');
     }
     final disallowed = RegExp(r"['\x22;=]|(--)", caseSensitive: false);
     if (disallowed.hasMatch(value)) {
-      return 'Invalid characters detected';
+      return loc.tr('Invalid characters detected');
     }
     return null;
   }
@@ -54,14 +55,14 @@ class _AuthScreenState extends State<AuthScreen> {
   String? _validateEmailOrPhone(String? value) {
     final base = _validateRequired(value);
     if (base != null) return base;
-    if (value!.trim().length < 5) return 'Enter a valid email or 10-digit phone';
+    if (value!.trim().length < 5) return AppLocalizations.of(context).tr('Enter a valid email or 10-digit phone');
     return null;
   }
 
   String? _validatePassword(String? value) {
     final base = _validateRequired(value);
     if (base != null) return base;
-    if (value!.trim().length < 6) return 'Password must be at least 6 characters';
+    if (value!.trim().length < 6) return AppLocalizations.of(context).tr('Password must be at least 6 characters');
     return null;
   }
 
@@ -100,9 +101,9 @@ class _AuthScreenState extends State<AuthScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Select Your Role', style: theme.textTheme.titleLarge),
+              Text(ctx.tr('Select Your Role'), style: theme.textTheme.titleLarge),
               const SizedBox(height: AppTokens.s4),
-              Text('Tailors your dashboard and relief tools.', style: theme.textTheme.bodySmall),
+              Text(ctx.tr('Tailors your dashboard and relief tools.'), style: theme.textTheme.bodySmall),
               const SizedBox(height: AppTokens.s12),
               ...UserRole.values.map((role) {
                 final selected = AppStateService.instance.role == role;
@@ -113,8 +114,8 @@ class _AuthScreenState extends State<AuthScreen> {
                     shape: AppTokens.shapeSm,
                     tileColor: selected ? cs.primaryContainer : cs.surfaceContainerLow,
                     leading: Icon(role.icon, color: selected ? cs.onPrimaryContainer : cs.primary),
-                    title: Text(role.label, style: theme.textTheme.titleSmall),
-                    subtitle: Text(role.summary, style: theme.textTheme.bodySmall),
+                    title: Text(ctx.tr(role.label), style: theme.textTheme.titleSmall),
+                    subtitle: Text(ctx.tr(role.summary), style: theme.textTheme.bodySmall),
                     trailing: selected ? Icon(Icons.check_circle_rounded, color: cs.primary) : null,
                     onTap: () {
                       AppStateService.instance.setRole(role);
@@ -256,7 +257,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          _isSignUp ? 'Create your ResQ account' : 'Welcome back',
+                                          loc.tr(_isSignUp ? 'Create your ResQ account' : 'Welcome back'),
                                           style: theme.textTheme.titleLarge?.copyWith(
                                             color: c.onHeader,
                                           ),
@@ -320,23 +321,25 @@ class _AuthScreenState extends State<AuthScreen> {
                                     ),
                                     child: Row(
                                       children: [
-                                        Icon(role.icon, size: 20, color: cs.primary),
+                                        ResqSquircleIcon(icon: role.icon, size: 38, iconSize: 20),
                                         const SizedBox(width: AppTokens.s12),
                                         Expanded(
                                           child: Column(
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
-                                              Text('Account role', style: theme.textTheme.labelSmall),
-                                              Text(role.label, style: theme.textTheme.titleSmall),
+                                              Text(loc.tr('Account role'), style: theme.textTheme.labelSmall),
+                                              Text(loc.tr(role.label), style: theme.textTheme.titleSmall),
                                             ],
                                           ),
                                         ),
-                                        Text(
-                                          'Change',
-                                          style: theme.textTheme.labelLarge?.copyWith(color: cs.primary),
-                                        ),
-                                        const SizedBox(width: AppTokens.s4),
-                                        Icon(Icons.chevron_right_rounded, color: cs.primary),
+                                        if (MediaQuery.textScalerOf(context).scale(14) <= 18) ...[
+                                          Text(
+                                            loc.tr('Change'),
+                                            style: theme.textTheme.labelLarge?.copyWith(color: cs.primary),
+                                          ),
+                                          const SizedBox(width: AppTokens.s8),
+                                        ],
+                                        const ResqTrailingArrow(),
                                       ],
                                     ),
                                   ),
@@ -357,7 +360,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       OutlinedButton.icon(
                         onPressed: _continueAsGuest,
                         icon: const Icon(Icons.flash_on_rounded, size: 18),
-                        label: const Text('Continue as Emergency Guest'),
+                        label: Text(loc.tr('Continue as Emergency Guest')),
                       ),
                     ],
                   );
@@ -461,10 +464,10 @@ class _AuthScreenState extends State<AuthScreen> {
             validator: _validateRequired,
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              labelText: 'Area / Panchayat (Kerala)',
+            decoration: InputDecoration(
+              labelText: loc.tr('Area / Panchayat (Kerala)'),
               hintText: 'e.g. Thevally, Kollam',
-              prefixIcon: Icon(Icons.location_on_outlined),
+              prefixIcon: const Icon(Icons.location_on_outlined),
             ),
           ),
           const SizedBox(height: AppTokens.s16),

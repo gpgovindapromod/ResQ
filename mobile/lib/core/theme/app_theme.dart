@@ -299,6 +299,7 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
+      fontFamily: 'sans-serif',
       colorScheme: cs,
       primaryColor: cs.primary,
       scaffoldBackgroundColor: brightness == Brightness.light ? AppColors.background : AppColors.darkBackground,
@@ -492,6 +493,20 @@ class AppTheme {
         color: cs.outlineVariant,
         thickness: 1,
         space: 1,
+      ),
+
+      expansionTileTheme: ExpansionTileThemeData(
+        shape: const Border(),
+        collapsedShape: const Border(),
+        iconColor: cs.primary,
+        collapsedIconColor: cs.onSurfaceVariant,
+      ),
+
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: semantic.headerBg,
+        contentTextStyle: textTheme.bodyMedium?.copyWith(color: semantic.onHeader),
+        shape: AppTokens.shapeSm,
       ),
     );
   }

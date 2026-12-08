@@ -4,6 +4,7 @@ import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../shared/widgets/offline_map_tile_provider.dart';
 import '../../shared/widgets/resq_card.dart';
 import '../../shared/widgets/status_badges.dart';
 import '../../shared/widgets/universal_header.dart';
@@ -231,19 +232,19 @@ class ShelterDetailsScreen extends StatelessWidget {
                             ),
                           ),
                           children: [
-                            TileLayer(
-                              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                              userAgentPackageName: 'com.example.resq',
-                            ),
+                            buildOfflineMapTileLayer(context),
                             MarkerLayer(
                               markers: [
                                 Marker(
                                   point: shelter.location,
                                   width: 44,
                                   height: 44,
-                                  child: CircleAvatar(
+                                  child: ResqSquircleIcon(
+                                    icon: Icons.night_shelter_rounded,
+                                    size: 42,
+                                    iconSize: 22,
                                     backgroundColor: cs.primary,
-                                    child: Icon(Icons.night_shelter_rounded, color: cs.onPrimary),
+                                    foregroundColor: cs.onPrimary,
                                   ),
                                 ),
                               ],

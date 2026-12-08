@@ -1,12 +1,40 @@
 import 'package:flutter/foundation.dart';
-import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
-/// Shared location service that activates permissions/GPS on app startup and broadcasts live coordinates.
+/// Shared location service that activates permissions/GPS on app startup and resolves locality offline.
 class LocationService extends ChangeNotifier {
   LocationService._();
   static final LocationService instance = LocationService._();
+
+  static const List<(String name, LatLng center)> _offlineKollamHubs = [
+    ('Thevally, Kollam', LatLng(8.8968, 76.6015)),
+    ('Chinnakada, Kollam', LatLng(8.8879, 76.5964)),
+    ('Kadappakada, Kollam', LatLng(8.8960, 76.6250)),
+    ('Ashtamudi Basin, Kollam', LatLng(8.9020, 76.6080)),
+    ('Kottarakkara, Kollam', LatLng(9.0056, 76.7831)),
+    ('Paravur, Kollam', LatLng(8.8124, 76.6669)),
+    ('Karunagappally, Kollam', LatLng(9.0597, 76.5356)),
+  ];
+
+  /// Resolves a Kollam/Kerala locality label offline using geodesic distance.
+  @visibleForTesting
+  static String resolveOfflineLocality(LatLng pos) {
+    const dist = Distance();
+    String? bestName;
+    double bestMeters = double.infinity;
+    for (final (name, hub) in _offlineKollamHubs) {
+      final meters = dist.as(LengthUnit.Meter, pos, hub);
+      if (meters < bestMeters) {
+        bestMeters = meters;
+        bestName = name;
+      }
+    }
+    if (bestName != null && bestMeters <= 20000) {
+      return bestName;
+    }
+    return 'Kerala (${pos.latitude.toStringAsFixed(2)}, ${pos.longitude.toStringAsFixed(2)})';
+  }
 
   LatLng currentLatLng = const LatLng(8.8932, 76.6141); // Kollam fallback
   String locationName = 'Kollam, Kerala';
@@ -92,16 +120,9 @@ class LocationService extends ChangeNotifier {
 
       final pos = await Geolocator.getCurrentPosition();
       currentLatLng = LatLng(pos.latitude, pos.longitude);
-
-      try {
-        final placemarks = await Geocoding().placemarkFromCoordinates(pos.latitude, pos.longitude);
-        if (placemarks.isNotEmpty) {
-          final place = placemarks.first;
-          locationName = place.locality ?? place.subAdministrativeArea ?? 'Kollam, Kerala';
-        }
-      } catch (_) {}
+      locationName = resolveOfflineLocality(currentLatLng);
     } catch (_) {
-      // Keep safe Kollam fallback when GPS/geocoder is unavailable.
+      // Keep safe Kollam fallback when GPS is unavailable offline.
     } finally {
       isLoading = false;
       notifyListeners();

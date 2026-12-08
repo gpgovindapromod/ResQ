@@ -111,9 +111,10 @@ class _SafetyGuidesScreenState extends State<SafetyGuidesScreen> {
                                   child: ExpansionTile(
                                     tilePadding: EdgeInsets.zero,
                                     childrenPadding: const EdgeInsets.only(top: AppTokens.s8),
-                                    leading: CircleAvatar(
-                                      backgroundColor: cs.primaryContainer,
-                                      child: Icon(guide.icon, color: cs.onPrimaryContainer),
+                                    leading: ResqSquircleIcon(
+                                      icon: guide.icon,
+                                      size: 42,
+                                      iconSize: 22,
                                     ),
                                     title: Text(guide.title, style: theme.textTheme.titleMedium),
                                     subtitle: Column(
@@ -141,9 +142,14 @@ class _SafetyGuidesScreenState extends State<SafetyGuidesScreen> {
                                         child: Row(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
-                                            CircleAvatar(
-                                              radius: 11,
-                                              backgroundColor: cs.primary,
+                                            Container(
+                                              width: 24,
+                                              height: 24,
+                                              decoration: BoxDecoration(
+                                                color: cs.primary,
+                                                borderRadius: AppTokens.borderRadiusSm,
+                                              ),
+                                              alignment: Alignment.center,
                                               child: Text(
                                                 '${entry.key + 1}',
                                                 style: theme.textTheme.labelSmall?.copyWith(color: cs.onPrimary),

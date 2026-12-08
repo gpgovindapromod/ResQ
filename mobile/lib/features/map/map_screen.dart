@@ -9,6 +9,7 @@ import '../../core/services/app_state_service.dart';
 import '../../core/services/location_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/resq_card.dart';
+import '../../shared/widgets/offline_map_tile_provider.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/status_badges.dart';
 import '../../shared/widgets/universal_header.dart';
@@ -232,14 +233,12 @@ class _MapScreenState extends State<MapScreen> {
                     backgroundColor: isActive ? cs.primaryContainer : cs.surfaceContainerLow,
                     child: Row(
                       children: [
-                        CircleAvatar(
-                          radius: 18,
+                        ResqSquircleIcon(
+                          icon: step.icon,
+                          size: 38,
+                          iconSize: 18,
                           backgroundColor: isActive ? cs.primary : cs.surfaceContainerHigh,
-                          child: Icon(
-                            step.icon,
-                            size: 18,
-                            color: isActive ? cs.onPrimary : cs.primary,
-                          ),
+                          foregroundColor: isActive ? cs.onPrimary : cs.primary,
                         ),
                         const SizedBox(width: AppTokens.s12),
                         Expanded(
@@ -596,10 +595,7 @@ class _MapScreenState extends State<MapScreen> {
                       },
                     ),
                     children: [
-                      TileLayer(
-                        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                        userAgentPackageName: 'com.example.resq',
-                      ),
+                      buildOfflineMapTileLayer(context),
                       if (_showRiskZones)
                         PolygonLayer(
                           polygons: MockData.riskZones.map((zone) {
@@ -720,14 +716,10 @@ class _MapScreenState extends State<MapScreen> {
                               children: [
                                 Row(
                                   children: [
-                                    CircleAvatar(
-                                      radius: 22,
-                                      backgroundColor: cs.primaryContainer,
-                                      child: Icon(
-                                        currentStep.icon,
-                                        color: cs.onPrimaryContainer,
-                                        size: 26,
-                                      ),
+                                    ResqSquircleIcon(
+                                      icon: currentStep.icon,
+                                      size: 44,
+                                      iconSize: 24,
                                     ),
                                     const SizedBox(width: AppTokens.s12),
                                     Expanded(
@@ -798,33 +790,33 @@ class _MapScreenState extends State<MapScreen> {
                                 scrollDirection: Axis.horizontal,
                                 child: Row(
                                   children: [
-                                    FilterChip(
-                                      avatar: const Icon(Icons.layers_rounded, size: 16),
-                                      label: const Text('Risk Zones'),
-                                      selected: _showRiskZones,
-                                      onSelected: (v) => setState(() => _showRiskZones = v),
-                                    ),
-                                    const SizedBox(width: AppTokens.s8),
-                                    FilterChip(
-                                      avatar: const Icon(Icons.night_shelter_rounded, size: 16),
-                                      label: Text(loc.translate('shelters')),
-                                      selected: _showShelters,
-                                      onSelected: (v) => setState(() => _showShelters = v),
-                                    ),
-                                    const SizedBox(width: AppTokens.s8),
-                                    FilterChip(
-                                      avatar: const Icon(Icons.block_rounded, size: 16),
-                                      label: const Text('Blocked Roads'),
-                                      selected: _showBlockedRoads,
-                                      onSelected: (v) => setState(() => _showBlockedRoads = v),
-                                    ),
-                                    const SizedBox(width: AppTokens.s8),
-                                    FilterChip(
-                                      avatar: const Icon(Icons.report_problem_rounded, size: 16),
-                                      label: const Text('Incidents'),
-                                      selected: _showIncidents,
-                                      onSelected: (v) => setState(() => _showIncidents = v),
-                                    ),
+                                      FilterChip(
+                                        avatar: const Icon(Icons.layers_rounded, size: 16),
+                                        label: Text(loc.tr('Risk Zones')),
+                                        selected: _showRiskZones,
+                                        onSelected: (v) => setState(() => _showRiskZones = v),
+                                      ),
+                                      const SizedBox(width: AppTokens.s8),
+                                      FilterChip(
+                                        avatar: const Icon(Icons.night_shelter_rounded, size: 16),
+                                        label: Text(loc.translate('shelters')),
+                                        selected: _showShelters,
+                                        onSelected: (v) => setState(() => _showShelters = v),
+                                      ),
+                                      const SizedBox(width: AppTokens.s8),
+                                      FilterChip(
+                                        avatar: const Icon(Icons.block_rounded, size: 16),
+                                        label: Text(loc.tr('Blocked Roads')),
+                                        selected: _showBlockedRoads,
+                                        onSelected: (v) => setState(() => _showBlockedRoads = v),
+                                      ),
+                                      const SizedBox(width: AppTokens.s8),
+                                      FilterChip(
+                                        avatar: const Icon(Icons.report_problem_rounded, size: 16),
+                                        label: Text(loc.tr('Incidents')),
+                                        selected: _showIncidents,
+                                        onSelected: (v) => setState(() => _showIncidents = v),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -896,16 +888,16 @@ class _MapScreenState extends State<MapScreen> {
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     SegmentedButton<String>(
-                                      segments: const [
+                                      segments: [
                                         ButtonSegment(
                                           value: 'Walk',
-                                          label: Text('Walk'),
-                                          icon: Icon(Icons.directions_walk_rounded, size: 16),
+                                          label: Text(loc.tr('Walk')),
+                                          icon: const Icon(Icons.directions_walk_rounded, size: 16),
                                         ),
                                         ButtonSegment(
                                           value: 'Drive',
-                                          label: Text('Drive'),
-                                          icon: Icon(Icons.directions_car_outlined, size: 16),
+                                          label: Text(loc.tr('Drive')),
+                                          icon: const Icon(Icons.directions_car_outlined, size: 16),
                                         ),
                                       ],
                                       selected: {state.navTravelMode},
@@ -919,12 +911,12 @@ class _MapScreenState extends State<MapScreen> {
                                         state.navTravelMode,
                                       ),
                                       icon: const Icon(Icons.list_alt_rounded, size: 18),
-                                      label: const Text('Steps'),
+                                      label: Text(loc.tr('Steps')),
                                     ),
                                     FilledButton.icon(
                                       onPressed: () => _launchGoogleMaps(activeShelter, state.navTravelMode),
                                       icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                                      label: const Text('Google Maps'),
+                                      label: Text(loc.tr('Google Maps')),
                                     ),
                                   ],
                                 ),
@@ -948,7 +940,7 @@ class _MapScreenState extends State<MapScreen> {
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Text('Nearest open camp', style: theme.textTheme.labelSmall),
+                                          Text(loc.tr('Nearest open camp'), style: theme.textTheme.labelSmall),
                                           Text(
                                             '${nearestShelter.name} (${_formatDistance(_totalPolylineMeters(_resolveRoute(nearestShelter).polyline))} road)',
                                             style: theme.textTheme.titleSmall,
@@ -958,7 +950,7 @@ class _MapScreenState extends State<MapScreen> {
                                       FilledButton.icon(
                                         onPressed: () => _startRouteTo(nearestShelter),
                                         icon: const Icon(Icons.directions_rounded, size: 18),
-                                        label: const Text('Navigate'),
+                                        label: Text(loc.tr('Navigate')),
                                       ),
                                     ],
                                   ),

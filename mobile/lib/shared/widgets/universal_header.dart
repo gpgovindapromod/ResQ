@@ -137,7 +137,7 @@ class UniversalHeader extends StatelessWidget implements PreferredSizeWidget {
                   : null),
           title: titleWidget ??
               Text(
-                title ?? 'ResQ',
+                context.tr(title ?? 'ResQ'),
                 style: theme.textTheme.titleLarge?.copyWith(color: c.onHeader),
                 overflow: TextOverflow.ellipsis,
               ),

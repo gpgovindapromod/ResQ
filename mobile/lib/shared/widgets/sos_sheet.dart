@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/data/mock_data.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../core/services/app_state_service.dart';
 import '../../core/theme/app_theme.dart';
 import 'resq_card.dart';
@@ -54,9 +55,9 @@ class _SosSheetContentState extends State<_SosSheetContent> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Emergency SOS', style: theme.textTheme.titleLarge),
+                      Text(context.tr('Emergency SOS'), style: theme.textTheme.titleLarge),
                       Text(
-                        'Location: ${state.userLocation} (8.8932° N, 76.6141° E)',
+                        '${context.tr(state.userLocation)} (8.8932° N, 76.6141° E)',
                         style: theme.textTheme.bodySmall,
                       ),
                     ],
@@ -79,9 +80,9 @@ class _SosSheetContentState extends State<_SosSheetContent> {
                     const SizedBox(width: AppTokens.s12),
                     Expanded(
                       child: Text(
-                        state.isOffline
+                        context.tr(state.isOffline
                             ? 'SOS queued offline & SMS beacon prepared for 112 and 3 emergency contacts.'
-                            : 'SOS signal transmitted to KSDMA Control (112) & 3 emergency contacts.',
+                            : 'SOS signal transmitted to KSDMA Control (112) & 3 emergency contacts.'),
                         style: theme.textTheme.titleSmall?.copyWith(color: c.riskLowText),
                       ),
                     ),
@@ -96,7 +97,7 @@ class _SosSheetContentState extends State<_SosSheetContent> {
                 ),
                 onPressed: () => setState(() => _sosDispatched = true),
                 icon: const Icon(Icons.campaign_rounded),
-                label: const Text('Confirm & Broadcast SOS Now'),
+                label: Text(context.tr('Confirm & Broadcast SOS Now')),
               ),
             const SizedBox(height: AppTokens.s12),
             Wrap(
@@ -106,17 +107,17 @@ class _SosSheetContentState extends State<_SosSheetContent> {
                 OutlinedButton.icon(
                   onPressed: () => setState(() => _locationShared = true),
                   icon: Icon(_locationShared ? Icons.check_rounded : Icons.my_location_rounded, size: 18),
-                  label: Text(_locationShared ? 'GPS Shared' : 'Share Live GPS'),
+                  label: Text(context.tr(_locationShared ? 'GPS Shared' : 'Share Live GPS')),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => setState(() => _contactsAlerted = true),
                   icon: Icon(_contactsAlerted ? Icons.check_rounded : Icons.group_rounded, size: 18),
-                  label: Text(_contactsAlerted ? '3 Contacts Alerted' : 'Alert Family (3)'),
+                  label: Text(context.tr(_contactsAlerted ? '3 Contacts Alerted' : 'Alert Family (3)')),
                 ),
               ],
             ),
             const SizedBox(height: AppTokens.s16),
-            Text('Direct Kerala Helplines (Tap to Call)', style: theme.textTheme.titleSmall),
+            Text(context.tr('Direct Kerala Helplines (Tap to Call)'), style: theme.textTheme.titleSmall),
             const SizedBox(height: AppTokens.s8),
             ...MockData.hotlines.map((hotline) {
               return Padding(
@@ -126,23 +127,26 @@ class _SosSheetContentState extends State<_SosSheetContent> {
                     Navigator.pop(context);
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text('Dialing ${hotline.title} (${hotline.number})...'),
+                        content: Text(context.tr('Dialing ${hotline.title} (${hotline.number})...')),
                       ),
                     );
                   },
                   child: Row(
                     children: [
-                      CircleAvatar(
-                        backgroundColor: c.riskHighBg,
-                        child: Icon(hotline.icon, color: c.riskHighText, size: 20),
+                      ResqSquircleIcon(
+                        icon: hotline.icon,
+                        size: 42,
+                        iconSize: 20,
+                        backgroundColor: theme.brightness == Brightness.dark ? c.riskHighBg : c.sos,
+                        foregroundColor: theme.brightness == Brightness.dark ? c.riskHighText : c.onSos,
                       ),
                       const SizedBox(width: AppTokens.s12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(hotline.title, style: theme.textTheme.titleSmall),
-                            Text(hotline.subtitle, style: theme.textTheme.bodySmall),
+                            Text(context.tr(hotline.title), style: theme.textTheme.titleSmall),
+                            Text(context.tr(hotline.subtitle), style: theme.textTheme.bodySmall),
                           ],
                         ),
                       ),

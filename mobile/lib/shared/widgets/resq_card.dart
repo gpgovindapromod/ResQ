@@ -192,3 +192,66 @@ class ResqSearchField extends StatelessWidget {
     );
   }
 }
+
+/// Uniform squircle icon badge used consistently across cards, settings, guides, and quick actions.
+class ResqSquircleIcon extends StatelessWidget {
+  final IconData icon;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+  final double size;
+  final double iconSize;
+  final BorderSide? borderSide;
+
+  const ResqSquircleIcon({
+    super.key,
+    required this.icon,
+    this.backgroundColor,
+    this.foregroundColor,
+    this.size = 42,
+    this.iconSize = 20,
+    this.borderSide,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: backgroundColor ?? cs.primaryContainer,
+        borderRadius: AppTokens.borderRadiusSm,
+        border: borderSide != null ? Border.fromBorderSide(borderSide!) : null,
+      ),
+      alignment: Alignment.center,
+      child: Icon(
+        icon,
+        size: iconSize,
+        color: foregroundColor ?? cs.onPrimaryContainer,
+      ),
+    );
+  }
+}
+
+/// Uniform soft-tinted circular trailing arrow indicator for actionable cards and rows.
+class ResqTrailingArrow extends StatelessWidget {
+  final Color? accent;
+
+  const ResqTrailingArrow({super.key, this.accent});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final color = accent ?? cs.primary;
+    return Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        shape: BoxShape.circle,
+      ),
+      alignment: Alignment.center,
+      child: Icon(Icons.arrow_forward_rounded, size: 18, color: color),
+    );
+  }
+}

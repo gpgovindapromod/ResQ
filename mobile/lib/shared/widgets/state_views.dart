@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/theme/app_theme.dart';
 
@@ -146,12 +147,12 @@ class EmptyStateView extends StatelessWidget {
                 child: Icon(icon, size: 36, color: cs.onPrimaryContainer),
               ),
               const SizedBox(height: AppTokens.s16),
-              Text(title, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+              Text(context.tr(title), textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
               const SizedBox(height: AppTokens.s8),
-              Text(message, textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
+              Text(context.tr(message), textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
               if (actionLabel != null && onAction != null) ...[
                 const SizedBox(height: AppTokens.s16),
-                OutlinedButton(onPressed: onAction, child: Text(actionLabel!)),
+                OutlinedButton(onPressed: onAction, child: Text(context.tr(actionLabel!))),
               ],
             ],
           ),
@@ -192,14 +193,14 @@ class ErrorStateView extends StatelessWidget {
                 child: Icon(Icons.error_outline_rounded, size: 32, color: cs.onErrorContainer),
               ),
               const SizedBox(height: AppTokens.s12),
-              Text(title, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+              Text(context.tr(title), textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
               const SizedBox(height: AppTokens.s8),
-              Text(message, textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
+              Text(context.tr(message), textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
               const SizedBox(height: AppTokens.s16),
               FilledButton.icon(
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Try Again'),
+                label: Text(context.tr('Try Again')),
               ),
             ],
           ),

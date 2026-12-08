@@ -26,7 +26,5 @@ class LanguageService {
   static const List<Map<String, String>> supportedLanguages = [
     {'code': 'en', 'name': 'English', 'native': 'English'},
     {'code': 'ml', 'name': 'Malayalam', 'native': 'മലയാളം'},
-    {'code': 'hi', 'name': 'Hindi', 'native': 'हिंदी'},
-    {'code': 'ta', 'name': 'Tamil', 'native': 'தமிழ்'},
   ];
 }

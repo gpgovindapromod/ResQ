@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/theme/app_theme.dart';
 
@@ -22,11 +23,11 @@ class RiskLevelBadge extends StatelessWidget {
     final c = context.resqColors;
     switch (level) {
       case RiskLevel.low:
-        return (c.riskLow, c.riskLowBg, c.riskLowText, Icons.check_circle_rounded, 'LOW RISK');
+        return (c.riskLow, c.riskLowBg, c.riskLowText, Icons.check_circle_rounded, context.tr('LOW RISK'));
       case RiskLevel.medium:
-        return (c.riskMedium, c.riskMediumBg, c.riskMediumText, Icons.warning_amber_rounded, 'MEDIUM RISK');
+        return (c.riskMedium, c.riskMediumBg, c.riskMediumText, Icons.warning_amber_rounded, context.tr('MEDIUM RISK'));
       case RiskLevel.high:
-        return (c.riskHigh, c.riskHighBg, c.riskHighText, Icons.error_rounded, 'HIGH RISK');
+        return (c.riskHigh, c.riskHighBg, c.riskHighText, Icons.error_rounded, context.tr('HIGH RISK'));
     }
   }
 
@@ -34,7 +35,7 @@ class RiskLevelBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final (fg, bg, text, icon, defaultLabel) = resolve(context, level);
-    final label = labelOverride ?? defaultLabel;
+    final label = labelOverride != null ? context.tr(labelOverride!) : defaultLabel;
 
     return Semantics(
       label: label,
@@ -98,7 +99,7 @@ class VerifiedBadge extends StatelessWidget {
         ),
     };
 
-    final label = customLabel ?? defaultLabel;
+    final label = context.tr(customLabel ?? defaultLabel);
 
     return Semantics(
       label: 'Verification status: $label',
@@ -138,8 +139,9 @@ class OfflineSavedBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final c = context.resqColors;
+    final translatedLabel = context.tr(label);
     return Semantics(
-      label: label,
+      label: translatedLabel,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: AppTokens.s8, vertical: AppTokens.s4),
         decoration: BoxDecoration(
@@ -154,7 +156,7 @@ class OfflineSavedBadge extends StatelessWidget {
             const SizedBox(width: AppTokens.s4),
             Flexible(
               child: Text(
-                label,
+                translatedLabel,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelSmall?.copyWith(color: c.riskMediumText, fontWeight: FontWeight.w700),
@@ -189,11 +191,12 @@ class ConnectivityBanner extends StatelessWidget {
     final bg = isOffline ? c.riskMediumBg : c.infoBg;
     final fg = isOffline ? c.riskMediumText : c.infoText;
     final icon = isOffline ? Icons.wifi_off_rounded : Icons.sync_rounded;
-    final message = isOffline
+    final rawMessage = isOffline
         ? (queuedCount > 0
             ? 'Offline mode • $queuedCount report(s) saved offline'
             : 'Offline mode • Cached maps & shelters active')
         : '$queuedCount offline report(s) ready to sync';
+    final message = context.tr(rawMessage);
 
     return Semantics(
       liveRegion: true,
@@ -226,7 +229,7 @@ class ConnectivityBanner extends StatelessWidget {
                             foregroundColor: fg,
                             minimumSize: const Size(AppTokens.minTouchTarget, AppTokens.minTouchTarget),
                           ),
-                          child: Text(isOffline ? 'Go Online' : 'Sync'),
+                          child: Text(context.tr(isOffline ? 'Go Online' : 'Sync')),
                         ),
                     ],
                   ),

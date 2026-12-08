@@ -102,7 +102,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        location.locationName,
+                        context.tr(location.locationName),
                         style: theme.textTheme.titleSmall?.copyWith(color: c.onHeader, fontWeight: FontWeight.w700),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -142,23 +142,28 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text('What to do now', style: theme.textTheme.titleMedium),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: AppTokens.s8, vertical: AppTokens.s4),
-                                  decoration: BoxDecoration(
-                                    color: cs.primaryContainer,
-                                    borderRadius: AppTokens.borderRadiusPill,
+                            SizedBox(
+                              width: double.infinity,
+                              child: Wrap(
+                                spacing: AppTokens.s8,
+                                runSpacing: AppTokens.s8,
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(context.tr('What to do now'), style: theme.textTheme.titleMedium),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: AppTokens.s8, vertical: AppTokens.s4),
+                                    decoration: BoxDecoration(
+                                      color: cs.primaryContainer,
+                                      borderRadius: AppTokens.borderRadiusPill,
+                                    ),
+                                    child: Text(
+                                      context.tr('${todoItems.length} Actions'),
+                                      style: theme.textTheme.labelSmall?.copyWith(color: cs.onPrimaryContainer),
+                                    ),
                                   ),
-                                  child: Text(
-                                    '${todoItems.length} Actions',
-                                    style: theme.textTheme.labelSmall?.copyWith(color: cs.onPrimaryContainer),
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                             const SizedBox(height: AppTokens.s12),
                             ...todoItems.map(
@@ -166,19 +171,14 @@ class _HomeScreenState extends State<HomeScreen> {
                                 padding: const EdgeInsets.only(bottom: AppTokens.s8),
                                 child: Row(
                                   children: [
-                                    Container(
-                                      width: 36,
-                                      height: 36,
-                                      decoration: BoxDecoration(
-                                        color: cs.primaryContainer,
-                                        borderRadius: AppTokens.borderRadiusSm,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Icon(item.icon, size: 18, color: cs.onPrimaryContainer),
+                                    ResqSquircleIcon(
+                                      icon: item.icon,
+                                      size: 36,
+                                      iconSize: 18,
                                     ),
                                     const SizedBox(width: AppTokens.s12),
                                     Expanded(
-                                      child: Text(item.text, style: theme.textTheme.bodyLarge),
+                                      child: Text(context.tr(item.text), style: theme.textTheme.bodyLarge),
                                     ),
                                   ],
                                 ),
@@ -259,24 +259,28 @@ class _HomeScreenState extends State<HomeScreen> {
           onTap: () => _push(const VolunteerScreen()),
           child: Row(
             children: [
-              Icon(Icons.volunteer_activism_rounded, color: cs.onPrimaryContainer, size: 28),
+              ResqSquircleIcon(
+                icon: Icons.volunteer_activism_rounded,
+                backgroundColor: cs.primary,
+                foregroundColor: cs.onPrimary,
+              ),
               const SizedBox(width: AppTokens.s12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Volunteer Dispatch Ready',
+                      context.tr('Volunteer Dispatch Ready'),
                       style: theme.textTheme.titleMedium?.copyWith(color: cs.onPrimaryContainer),
                     ),
                     Text(
-                      'Next task: ${nextTask.title} (${nextTask.area})',
+                      context.tr('Next task: ${nextTask.title} (${nextTask.area})'),
                       style: theme.textTheme.bodySmall?.copyWith(color: cs.onPrimaryContainer),
                     ),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded),
+              const ResqTrailingArrow(),
             ],
           ),
         );
@@ -288,24 +292,28 @@ class _HomeScreenState extends State<HomeScreen> {
           onTap: () => _push(const AuthorityDashboardScreen()),
           child: Row(
             children: [
-              Icon(Icons.admin_panel_settings_rounded, color: cs.onPrimaryContainer, size: 28),
+              ResqSquircleIcon(
+                icon: Icons.admin_panel_settings_rounded,
+                backgroundColor: cs.primary,
+                foregroundColor: cs.onPrimary,
+              ),
               const SizedBox(width: AppTokens.s12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      state.role == UserRole.ngoRelief ? 'NGO Camp Operations' : 'KSDMA Incident Command',
+                      context.tr(state.role == UserRole.ngoRelief ? 'NGO Camp Operations' : 'KSDMA Incident Command'),
                       style: theme.textTheme.titleMedium?.copyWith(color: cs.onPrimaryContainer),
                     ),
                     Text(
-                      '$urgent priority incidents awaiting action',
+                      context.tr('$urgent priority incidents awaiting action'),
                       style: theme.textTheme.bodySmall?.copyWith(color: cs.onPrimaryContainer),
                     ),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded),
+              const ResqTrailingArrow(),
             ],
           ),
         );
@@ -316,14 +324,18 @@ class _HomeScreenState extends State<HomeScreen> {
           onTap: () => _push(const DonationsScreen()),
           child: Row(
             children: [
-              Icon(Icons.favorite_rounded, color: cs.onPrimaryContainer, size: 28),
+              ResqSquircleIcon(
+                icon: Icons.favorite_rounded,
+                backgroundColor: cs.primary,
+                foregroundColor: cs.onPrimary,
+              ),
               const SizedBox(width: AppTokens.s12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Featured Verified Relief Fund',
+                      context.tr('Featured Verified Relief Fund'),
                       style: theme.textTheme.titleMedium?.copyWith(color: cs.onPrimaryContainer),
                     ),
                     Text(
@@ -333,7 +345,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded),
+              const ResqTrailingArrow(),
             ],
           ),
         );

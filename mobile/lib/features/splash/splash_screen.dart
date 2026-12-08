@@ -100,7 +100,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                           border: Border.all(color: c.headerActionBorder),
                         ),
                         child: Text(
-                          'KERALA FLOOD & RELIEF',
+                          context.tr('KERALA FLOOD & RELIEF'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(

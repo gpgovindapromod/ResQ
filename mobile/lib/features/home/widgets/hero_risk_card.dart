@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../../core/localization/app_localizations.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/status_badges.dart';
@@ -108,7 +109,7 @@ class HeroRiskCard extends StatelessWidget {
                                   const SizedBox(width: AppTokens.s4),
                                   Flexible(
                                     child: Text(
-                                      timeNote,
+                                      context.tr(timeNote),
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       style: theme.textTheme.labelSmall?.copyWith(
@@ -151,11 +152,11 @@ class HeroRiskCard extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                headline,
+                                context.tr(headline),
                                 style: theme.textTheme.headlineMedium?.copyWith(color: textColor),
                               ),
                               Text(
-                                risk.areaName,
+                                context.tr(risk.areaName),
                                 style: theme.textTheme.titleSmall,
                               ),
                             ],
@@ -164,7 +165,7 @@ class HeroRiskCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: AppTokens.s12),
-                    Text(risk.description, style: theme.textTheme.bodyMedium),
+                    Text(context.tr(risk.description), style: theme.textTheme.bodyMedium),
                     const SizedBox(height: AppTokens.s12),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -180,7 +181,7 @@ class HeroRiskCard extends StatelessWidget {
                           Icon(Icons.auto_awesome_outlined, size: 16, color: cs.onSurfaceVariant),
                           const SizedBox(width: AppTokens.s8),
                           Expanded(
-                            child: Text(risk.disclaimer, style: theme.textTheme.bodySmall),
+                            child: Text(context.tr(risk.disclaimer), style: theme.textTheme.bodySmall),
                           ),
                         ],
                       ),

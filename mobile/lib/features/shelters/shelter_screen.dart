@@ -4,6 +4,7 @@ import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../shared/widgets/offline_map_tile_provider.dart';
 import '../../shared/widgets/resq_card.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/status_badges.dart';
@@ -211,10 +212,7 @@ class _ShelterScreenState extends State<ShelterScreen> {
           initialZoom: 13.5,
         ),
         children: [
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'com.example.resq',
-          ),
+          buildOfflineMapTileLayer(context),
           MarkerLayer(
             markers: shelters.map((s) {
               final (risk, _) = ShelterCard.statusInfo(s.availability);

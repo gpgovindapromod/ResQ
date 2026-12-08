@@ -63,6 +63,8 @@ class ProfileHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final c = context.resqColors;
+    final isDark = theme.brightness == Brightness.dark;
     final loc = AppLocalizations.of(context);
 
     return ResqCard(
@@ -71,10 +73,12 @@ class ProfileHeader extends StatelessWidget {
         children: [
           Semantics(
             label: 'Profile avatar for ${state.userName}',
-            child: CircleAvatar(
-              radius: 28,
-              backgroundColor: cs.primaryContainer,
-              child: Icon(state.role.icon, size: 28, color: cs.onPrimaryContainer),
+            child: ResqSquircleIcon(
+              icon: state.role.icon,
+              size: 56,
+              iconSize: 28,
+              backgroundColor: isDark ? cs.primaryContainer : c.headerBg,
+              foregroundColor: isDark ? cs.onPrimaryContainer : c.onHeader,
             ),
           ),
           const SizedBox(width: AppTokens.s12),

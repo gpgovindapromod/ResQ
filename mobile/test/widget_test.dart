@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:resq/core/data/mock_data.dart';
 import 'package:resq/core/localization/app_localizations.dart';
 import 'package:resq/core/models/app_models.dart';
@@ -502,5 +503,72 @@ void main() {
     } finally {
       FlutterError.onError = prev;
     }
+  });
+
+  test('LocationService resolves Kollam localities offline without network geocoding', () {
+    expect(LocationService.resolveOfflineLocality(const LatLng(8.8968, 76.6015)), 'Thevally, Kollam');
+    expect(LocationService.resolveOfflineLocality(const LatLng(8.8879, 76.5964)), 'Chinnakada, Kollam');
+    expect(
+      LocationService.resolveOfflineLocality(const LatLng(10.8505, 76.2711)),
+      'Kerala (10.85, 76.27)',
+    );
+  });
+
+  test('AppStateService persists offline queued incidents and profile edits across init', () async {
+    SharedPreferences.setMockInitialValues({});
+    await AppStateService.instance.init();
+
+    AppStateService.instance.updateProfile(name: 'Asha Menon', location: 'Paravur, Kollam');
+    AppStateService.instance.addIncident(
+      const IncidentItem(
+        id: 'inc_offline_test',
+        type: IncidentType.flood,
+        title: 'Waterlogging near ferry',
+        area: 'Ashtamudi',
+        description: 'Road submerged',
+        timestamp: 'Just now',
+        location: LatLng(8.90, 76.61),
+        savedOffline: true,
+        status: 'Queued Offline',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    await AppStateService.instance.init();
+    expect(AppStateService.instance.userName, 'Asha Menon');
+    expect(AppStateService.instance.userLocation, 'Paravur, Kollam');
+    expect(AppStateService.instance.incidents.first.id, 'inc_offline_test');
+    expect(AppStateService.instance.incidents.first.savedOffline, isTrue);
+
+    SharedPreferences.setMockInitialValues({});
+    await AppStateService.instance.init();
+  });
+
+  test('AppLocalizations translates static, dynamic, and fallback phrases into Malayalam without JSON files', () {
+    const en = AppLocalizations(Locale('en'));
+    const ml = AppLocalizations(Locale('ml'));
+
+    // English passthrough
+    expect(en.tr('What to do now'), 'What to do now');
+    expect(en.tr('4 Modules'), '4 Modules');
+
+    // Static phrases & keys in Malayalam
+    expect(ml.translate('home'), 'ഹോം');
+    expect(ml.tr('What to do now'), 'ഇപ്പോൾ ചെയ്യേണ്ടത്');
+    expect(ml.tr('Medium Risk'), 'മിതമായ സാധ്യത');
+    expect(ml.tr('Emergency SOS'), 'അടിയന്തര SOS');
+
+    // Dynamic parameterized patterns (future-proof without new keys)
+    expect(ml.tr('4 Modules'), '4 സേവനങ്ങൾ');
+    expect(ml.tr('2 Actions'), '2 നടപടികൾ');
+    expect(ml.tr('Step 1 of 3'), 'ഘട്ടം 1 / 3');
+    expect(ml.tr('Continue as Citizen'), 'പൗരൻ ആയി തുടരുക');
+    expect(ml.tr('2 open relief camps near Kollam'), 'കൊല്ലത്തിന് സമീപം 2 തുറന്ന ദുരിതാശ്വാസ ക്യാമ്പുകൾ');
+
+    // Term fallback for unseen compound phrases
+    final fallback = ml.tr('New Flood Alert near Kollam Shelter');
+    expect(fallback, contains('പ്രളയം'));
+    expect(fallback, contains('കൊല്ലം'));
+    expect(fallback, contains('അഭയകേന്ദ്രം'));
   });
 }
