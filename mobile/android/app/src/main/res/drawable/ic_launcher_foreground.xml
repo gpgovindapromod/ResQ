@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle inner teal badge halo inside the adaptive safe zone -->
+    <path
+        android:fillColor="#1FFFFFFF"
+        android:pathData="M30,22 L78,22 A14,14 0 0,1 92,36 L92,72 A14,14 0 0,1 78,86 L30,86 A14,14 0 0,1 16,72 L16,36 A14,14 0 0,1 30,22 Z" />
+    <!-- White ResQ protective shield centered in the 66dp safe zone -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,26.8 L33.6,36.0 L33.6,52.6 C33.6,65.7 42.3,77.9 54,81.2 C65.7,77.9 74.4,65.7 74.4,52.6 L74.4,36.0 Z" />
+    <!-- Deep Backwater Teal emergency cross -->
+    <path
+        android:fillColor="#0F5C61"
+        android:pathData="M50.6,42.1 L57.4,42.1 L57.4,50.6 L65.9,50.6 L65.9,57.4 L57.4,57.4 L57.4,65.9 L50.6,65.9 L50.6,57.4 L42.1,57.4 L42.1,50.6 L50.6,50.6 Z" />
+</vector>

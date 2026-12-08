@@ -694,11 +694,11 @@ void main() {
   });
 
   testWidgets('PhotoUploadCard shows Camera (Geo-Tag) option and renders tagged photo info cleanly', (tester) async {
-    final tempDir = await Directory.systemTemp.createTemp('resq_card_test_');
+    final tempDir = Directory.systemTemp.createTempSync('resq_card_test_');
     addTearDown(() async {
       await tester.binding.setSurfaceSize(null);
-      if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
       }
     });
 
@@ -726,20 +726,15 @@ void main() {
     await tester.tap(find.text('Camera (Geo-Tag)'));
     expect(tappedSource, ImageSource.camera);
 
-    // Create tiny valid PNG for image preview + geo-tag strip
-    final recorder = ui.PictureRecorder();
-    Canvas(recorder).drawRect(
-      const Rect.fromLTWH(0, 0, 120, 80),
-      Paint()..color = AppTheme.lightTheme.colorScheme.primary,
-    );
-    final pic = recorder.endRecording();
-    final img = await pic.toImage(120, 80);
-    final bd = await img.toByteData(format: ui.ImageByteFormat.png);
-    pic.dispose();
-    img.dispose();
-
-    final photoFile = File('${tempDir.path}${Platform.pathSeparator}tagged.png');
-    await photoFile.writeAsBytes(bd!.buffer.asUint8List(), flush: true);
+    // Valid 1x1 transparent PNG bytes written synchronously for Image.file preview
+    const png1x1 = <int>[
+      137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1,
+      0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 10, 73, 68, 65, 84,
+      120, 156, 99, 0, 1, 0, 0, 5, 0, 1, 13, 10, 45, 180, 0, 0, 0, 0, 73, 69, 78,
+      68, 174, 66, 96, 130,
+    ];
+    final photoFile = File('${tempDir.path}${Platform.pathSeparator}tagged.png')
+      ..writeAsBytesSync(png1x1, flush: true);
 
     await tester.pumpWidget(
       _wrap(
@@ -762,10 +757,79 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('GPS Verified'), findsOneWidget);
     expect(find.text('2026-12-08 21:10'), findsOneWidget);
     expect(find.text('Thevally, Kollam • 8.89680° N, 76.60150° E'), findsOneWidget);
+  });
+
+  testWidgets('showCameraGeoTagPreview displays preview + geotag before upload and returns decision', (tester) async {
+    final tempDir = Directory.systemTemp.createTempSync('resq_preview_test_');
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    });
+
+    const png1x1 = <int>[
+      137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1,
+      0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 10, 73, 68, 65, 84,
+      120, 156, 99, 0, 1, 0, 0, 5, 0, 1, 13, 10, 45, 180, 0, 0, 0, 0, 73, 69, 78,
+      68, 174, 66, 96, 130,
+    ];
+    final photoFile = File('${tempDir.path}${Platform.pathSeparator}preview.png')
+      ..writeAsBytesSync(png1x1, flush: true);
+    final tag = PhotoGeoTag(
+      latitude: 8.8968,
+      longitude: 76.6015,
+      locality: 'Thevally, Kollam',
+      capturedAt: DateTime(2026, 12, 8, 21, 15),
+      isGpsVerified: true,
+    );
+
+    CameraPreviewDecision? decision;
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    await tester.pumpWidget(
+      _wrap(
+        textScale: 2.0,
+        child: Scaffold(
+          body: Builder(
+            builder: (ctx) => Center(
+              child: FilledButton(
+                onPressed: () async {
+                  decision = await showCameraGeoTagPreview(
+                    ctx,
+                    imageFile: photoFile,
+                    geoTag: tag,
+                  );
+                },
+                child: const Text('Open Preview'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Open Preview'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Geo-Tagged Photo Preview'), findsOneWidget);
+    expect(find.text('GPS Verified'), findsOneWidget);
+    expect(find.text('Thevally, Kollam • 8.89680° N, 76.60150° E'), findsOneWidget);
+    expect(find.text('Retake'), findsOneWidget);
+    expect(find.text('Discard'), findsOneWidget);
+    expect(find.text('Use Photo'), findsOneWidget);
+
+    final usePhotoFinder = find.text('Use Photo');
+    await tester.ensureVisible(usePhotoFinder);
+    await tester.tap(usePhotoFinder);
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(decision, CameraPreviewDecision.confirm);
+    expect(find.text('Geo-Tagged Photo Preview'), findsNothing);
   });
 }

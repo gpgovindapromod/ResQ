@@ -60,6 +60,22 @@ class _ReportScreenState extends State<ReportScreen> {
         setState(() => _isTaggingPhoto = true);
         final tagged = await GeoTagService.tagCameraPhoto(pickedFile);
         if (!mounted) return;
+        setState(() => _isTaggingPhoto = false);
+
+        final decision = await showCameraGeoTagPreview(
+          context,
+          imageFile: tagged.file,
+          geoTag: tagged.tag,
+        );
+        if (!mounted) return;
+        if (decision == CameraPreviewDecision.retake) {
+          await _pickImage(ImageSource.camera);
+          return;
+        }
+        if (decision != CameraPreviewDecision.confirm) {
+          return;
+        }
+
         setState(() {
           _imageFile = tagged.file;
           _photoGeoTag = tagged.tag;
@@ -67,7 +83,6 @@ class _ReportScreenState extends State<ReportScreen> {
           _locationName = tagged.tag.isGpsVerified
               ? '${tagged.tag.locality} (${tagged.tag.latitude.toStringAsFixed(4)}, ${tagged.tag.longitude.toStringAsFixed(4)})'
               : 'GPS off • Using Kollam fallback (${tagged.tag.latitude.toStringAsFixed(4)}, ${tagged.tag.longitude.toStringAsFixed(4)})';
-          _isTaggingPhoto = false;
         });
       } else {
         setState(() {

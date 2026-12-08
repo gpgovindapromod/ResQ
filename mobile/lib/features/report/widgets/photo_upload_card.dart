@@ -6,6 +6,164 @@ import '../../../core/models/app_models.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/resq_card.dart';
 
+enum CameraPreviewDecision { confirm, retake, discard }
+
+/// Opens a scrollable preview sheet showing the geo-tagged camera photo and
+/// its GPS metadata before attaching or submitting the report.
+Future<CameraPreviewDecision?> showCameraGeoTagPreview(
+  BuildContext context, {
+  required File imageFile,
+  required PhotoGeoTag geoTag,
+  bool allowRetake = true,
+}) {
+  return showModalBottomSheet<CameraPreviewDecision>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) {
+      final theme = Theme.of(ctx);
+      final cs = theme.colorScheme;
+      final loc = AppLocalizations.of(ctx);
+      return SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(AppTokens.s16, 0, AppTokens.s16, AppTokens.s24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      loc.translate('preview_geotagged_photo'),
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: loc.translate('close'),
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(ctx, CameraPreviewDecision.discard),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppTokens.s12),
+              Container(
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHigh,
+                  borderRadius: AppTokens.borderRadiusSm,
+                  border: Border.all(color: cs.outlineVariant),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 280),
+                  child: Image.file(
+                    imageFile,
+                    width: double.infinity,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppTokens.s12),
+              _GeoTagMetadataBox(geoTag: geoTag),
+              const SizedBox(height: AppTokens.s16),
+              Wrap(
+                spacing: AppTokens.s8,
+                runSpacing: AppTokens.s8,
+                alignment: WrapAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, CameraPreviewDecision.discard),
+                    child: Text(loc.translate('discard')),
+                  ),
+                  if (allowRetake)
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.pop(ctx, CameraPreviewDecision.retake),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: Text(loc.translate('retake')),
+                    ),
+                  FilledButton.icon(
+                    onPressed: () => Navigator.pop(ctx, CameraPreviewDecision.confirm),
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    label: Text(loc.translate('use_photo')),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _GeoTagMetadataBox extends StatelessWidget {
+  final PhotoGeoTag geoTag;
+
+  const _GeoTagMetadataBox({required this.geoTag});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = context.resqColors;
+    final loc = AppLocalizations.of(context);
+    final fg = geoTag.isGpsVerified ? c.riskLowText : c.riskMediumText;
+    final bg = geoTag.isGpsVerified ? c.riskLowBg : c.riskMediumBg;
+    final border = geoTag.isGpsVerified ? c.riskLow : c.riskMedium;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppTokens.s12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: AppTokens.borderRadiusSm,
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                geoTag.isGpsVerified
+                    ? Icons.gps_fixed_rounded
+                    : Icons.location_searching_rounded,
+                size: 16,
+                color: fg,
+              ),
+              const SizedBox(width: AppTokens.s8),
+              Expanded(
+                child: Wrap(
+                  spacing: AppTokens.s8,
+                  runSpacing: AppTokens.s4,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      geoTag.isGpsVerified
+                          ? loc.translate('gps_verified')
+                          : loc.translate('location_fallback'),
+                      style: theme.textTheme.labelMedium?.copyWith(color: fg),
+                    ),
+                    Text(
+                      geoTag.formattedTimestamp,
+                      style: theme.textTheme.labelSmall?.copyWith(color: fg),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppTokens.s4),
+          Text(
+            '${geoTag.locality} • ${geoTag.formattedCoordinates}',
+            style: theme.textTheme.bodySmall?.copyWith(color: fg),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class PhotoUploadCard extends StatelessWidget {
   final File? imageFile;
   final PhotoGeoTag? photoGeoTag;
@@ -26,7 +184,6 @@ class PhotoUploadCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final c = context.resqColors;
     final loc = AppLocalizations.of(context);
 
     return ResqCard(
@@ -60,16 +217,28 @@ class PhotoUploadCard extends StatelessWidget {
               children: [
                 Semantics(
                   image: true,
+                  button: photoGeoTag != null,
                   label: photoGeoTag != null
                       ? '${loc.translate('geotagged_photo')}: ${photoGeoTag!.locality}, ${photoGeoTag!.formattedCoordinates}'
                       : 'Attached incident photo',
-                  child: ClipRRect(
+                  child: InkWell(
                     borderRadius: AppTokens.borderRadiusSm,
-                    child: Image.file(
-                      imageFile!,
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: 180,
+                    onTap: photoGeoTag != null
+                        ? () => showCameraGeoTagPreview(
+                              context,
+                              imageFile: imageFile!,
+                              geoTag: photoGeoTag!,
+                              allowRetake: false,
+                            )
+                        : null,
+                    child: ClipRRect(
+                      borderRadius: AppTokens.borderRadiusSm,
+                      child: Image.file(
+                        imageFile!,
+                        fit: BoxFit.cover,
+                        width: double.infinity,
+                        height: 180,
+                      ),
                     ),
                   ),
                 ),
@@ -82,61 +251,26 @@ class PhotoUploadCard extends StatelessWidget {
                     icon: const Icon(Icons.close_rounded),
                   ),
                 ),
+                if (photoGeoTag != null)
+                  Positioned(
+                    bottom: AppTokens.s8,
+                    right: AppTokens.s8,
+                    child: IconButton.filledTonal(
+                      tooltip: loc.translate('preview_geotagged_photo'),
+                      onPressed: () => showCameraGeoTagPreview(
+                        context,
+                        imageFile: imageFile!,
+                        geoTag: photoGeoTag!,
+                        allowRetake: false,
+                      ),
+                      icon: const Icon(Icons.fullscreen_rounded),
+                    ),
+                  ),
               ],
             ),
             if (photoGeoTag != null) ...[
               const SizedBox(height: AppTokens.s12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(AppTokens.s12),
-                decoration: BoxDecoration(
-                  color: photoGeoTag!.isGpsVerified ? c.riskLowBg : c.riskMediumBg,
-                  borderRadius: AppTokens.borderRadiusSm,
-                  border: Border.all(
-                    color: photoGeoTag!.isGpsVerified ? c.riskLow : c.riskMedium,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          photoGeoTag!.isGpsVerified
-                              ? Icons.gps_fixed_rounded
-                              : Icons.location_searching_rounded,
-                          size: 16,
-                          color: photoGeoTag!.isGpsVerified ? c.riskLowText : c.riskMediumText,
-                        ),
-                        const SizedBox(width: AppTokens.s8),
-                        Expanded(
-                          child: Text(
-                            photoGeoTag!.isGpsVerified
-                                ? loc.translate('gps_verified')
-                                : loc.translate('location_fallback'),
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: photoGeoTag!.isGpsVerified ? c.riskLowText : c.riskMediumText,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          photoGeoTag!.formattedTimestamp,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: photoGeoTag!.isGpsVerified ? c.riskLowText : c.riskMediumText,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppTokens.s4),
-                    Text(
-                      '${photoGeoTag!.locality} • ${photoGeoTag!.formattedCoordinates}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: photoGeoTag!.isGpsVerified ? c.riskLowText : c.riskMediumText,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              _GeoTagMetadataBox(geoTag: photoGeoTag!),
             ],
           ] else
             Container(
