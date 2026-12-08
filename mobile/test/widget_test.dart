@@ -571,4 +571,35 @@ void main() {
     expect(fallback, contains('കൊല്ലം'));
     expect(fallback, contains('അഭയകേന്ദ്രം'));
   });
+
+  testWidgets('ProfileScreen role switcher bottom sheet opens cleanly on small screen at 2.0x text scale', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await AppStateService.instance.init();
+    await AppStateService.instance.setRole(UserRole.citizen);
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+      await AppStateService.instance.setRole(UserRole.citizen);
+    });
+
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    await tester.pumpWidget(_wrap(child: const ProfileScreen(), textScale: 2.0));
+    await tester.pumpAndSettle();
+
+    final activeRoleFinder = find.text('Active Role');
+    await tester.scrollUntilVisible(activeRoleFinder, 100);
+    await tester.ensureVisible(activeRoleFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(activeRoleFinder);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Switch Active Role'), findsOneWidget);
+
+    final volunteerFinder = find.text('Volunteer');
+    await tester.ensureVisible(volunteerFinder);
+    await tester.tap(volunteerFinder);
+    await tester.pumpAndSettle();
+
+    expect(AppStateService.instance.role, UserRole.volunteer);
+    expect(find.text('Switch Active Role'), findsNothing);
+  });
 }

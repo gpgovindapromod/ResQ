@@ -35,9 +35,11 @@ class UniversalHeader extends StatelessWidget implements PreferredSizeWidget {
 
     showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(AppTokens.s16, 0, AppTokens.s16, AppTokens.s24),
-        child: Column(
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(AppTokens.s16, 0, AppTokens.s16, AppTokens.s24),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -94,7 +96,8 @@ class UniversalHeader extends StatelessWidget implements PreferredSizeWidget {
                 ),
               );
             }),
-          ],
+            ],
+          ),
         ),
       ),
     );

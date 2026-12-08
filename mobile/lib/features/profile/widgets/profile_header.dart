@@ -18,16 +18,17 @@ class ProfileHeader extends StatelessWidget {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          left: AppTokens.s16,
-          right: AppTokens.s16,
-          bottom: MediaQuery.viewInsetsOf(ctx).bottom + AppTokens.s24,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.only(
+            left: AppTokens.s16,
+            right: AppTokens.s16,
+            bottom: MediaQuery.viewInsetsOf(ctx).bottom + AppTokens.s24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             Text(loc.translate('edit_profile'), style: theme.textTheme.titleLarge),
             const SizedBox(height: AppTokens.s16),
             TextField(
@@ -50,7 +51,8 @@ class ProfileHeader extends StatelessWidget {
               },
               child: Text(loc.translate('save_changes')),
             ),
-          ],
+            ],
+          ),
         ),
       ),
     ).whenComplete(() {
