@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/data/mock_data.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/services/app_state_service.dart';
+import '../../core/services/location_service.dart';
 import '../../core/theme/app_theme.dart';
 import 'resq_card.dart';
 
@@ -57,7 +58,8 @@ class _SosSheetContentState extends State<_SosSheetContent> {
                     children: [
                       Text(context.tr('Emergency SOS'), style: theme.textTheme.titleLarge),
                       Text(
-                        '${context.tr(state.userLocation)} (8.8932° N, 76.6141° E)',
+                        '${context.tr(LocationService.instance.hasLiveFix ? LocationService.instance.locationName : state.userLocation)} '
+                        '(${LocationService.formatCoordinates(LocationService.instance.currentLatLng)})',
                         style: theme.textTheme.bodySmall,
                       ),
                     ],

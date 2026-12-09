@@ -33,76 +33,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _showRoleSwitcher() {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final state = AppStateService.instance;
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(AppTokens.s16, 0, AppTokens.s16, AppTokens.s24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Switch Active Role', style: theme.textTheme.titleLarge),
-              const SizedBox(height: AppTokens.s12),
-              ...UserRole.values.map((role) {
-                final selected = state.role == role;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: AppTokens.s8),
-                  child: ListTile(
-                    minTileHeight: AppTokens.minTouchTarget,
-                    shape: AppTokens.shapeSm,
-                    tileColor: selected ? cs.primaryContainer : cs.surfaceContainerLow,
-                    leading: Icon(role.icon, color: selected ? cs.onPrimaryContainer : cs.primary),
-                    title: Text(role.label, style: theme.textTheme.titleSmall),
-                    subtitle: Text(role.summary, style: theme.textTheme.bodySmall),
-                    trailing: selected ? Icon(Icons.check_circle_rounded, color: cs.primary) : null,
-                    onTap: () {
-                      state.setRole(role);
-                      Navigator.pop(ctx);
-                    },
-                  ),
-                );
-              }),
-            ],
-          ),
-        ),
-      ),
-    );
+    showResqRolePickerSheet(context, title: 'Switch Active Role');
   }
 
   void _showInfoModal(String title, String description) {
     final theme = Theme.of(context);
-    showModalBottomSheet<void>(
+    showResqModalSheet<void>(
       context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(AppTokens.s16, 0, AppTokens.s16, AppTokens.s24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
-                  IconButton(
-                    tooltip: 'Close',
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.pop(ctx),
-                  ),
-                ],
+              Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
+              IconButton(
+                tooltip: 'Close',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => Navigator.pop(ctx),
               ),
-              const Divider(),
-              const SizedBox(height: AppTokens.s8),
-              Text(description, style: theme.textTheme.bodyMedium),
             ],
           ),
-        ),
+          const Divider(),
+          const SizedBox(height: AppTokens.s8),
+          Text(description, style: theme.textTheme.bodyMedium),
+        ],
       ),
     );
   }

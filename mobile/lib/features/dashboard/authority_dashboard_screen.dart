@@ -8,6 +8,7 @@ import '../../shared/widgets/resq_card.dart';
 import '../../shared/widgets/state_views.dart';
 import '../../shared/widgets/status_badges.dart';
 import '../../shared/widgets/universal_header.dart';
+import '../report/widgets/photo_upload_card.dart';
 
 class AuthorityDashboardScreen extends StatefulWidget {
   const AuthorityDashboardScreen({super.key});
@@ -46,55 +47,84 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
               emptyMessage: 'Incidents, shelters, and assignments will appear here.',
               emptyIcon: Icons.admin_panel_settings_outlined,
               child: ResponsiveContent(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(AppTokens.s16, AppTokens.s16, AppTokens.s16, 96),
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ResqCard(
-                            backgroundColor: c.riskHighBg,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                child: CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(AppTokens.s16, AppTokens.s16, AppTokens.s16, AppTokens.s16),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
                               children: [
-                                Text(context.tr('Open Incidents'), style: theme.textTheme.labelMedium?.copyWith(color: c.riskHighText)),
-                                const SizedBox(height: AppTokens.s4),
-                                Text(context.tr('$urgentCount Priority'), style: theme.textTheme.titleLarge?.copyWith(color: c.riskHighText)),
+                                Expanded(
+                                  child: ResqCard(
+                                    backgroundColor: c.riskHighBg,
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          context.tr('Open Incidents'),
+                                          style: theme.textTheme.labelMedium?.copyWith(color: c.riskHighText),
+                                        ),
+                                        const SizedBox(height: AppTokens.s4),
+                                        Text(
+                                          context.tr('$urgentCount Priority'),
+                                          style: theme.textTheme.titleLarge?.copyWith(color: c.riskHighText),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: AppTokens.s12),
+                                Expanded(
+                                  child: ResqCard(
+                                    backgroundColor: cs.primaryContainer,
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          context.tr('Shelter Load'),
+                                          style: theme.textTheme.labelMedium?.copyWith(color: cs.onPrimaryContainer),
+                                        ),
+                                        const SizedBox(height: AppTokens.s4),
+                                        Text(
+                                          '$totalOccupied / $totalCapacity',
+                                          style: theme.textTheme.titleLarge?.copyWith(color: cs.onPrimaryContainer),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: AppTokens.s12),
-                        Expanded(
-                          child: ResqCard(
-                            backgroundColor: cs.primaryContainer,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(context.tr('Shelter Load'), style: theme.textTheme.labelMedium?.copyWith(color: cs.onPrimaryContainer)),
-                                const SizedBox(height: AppTokens.s4),
-                                Text('$totalOccupied / $totalCapacity', style: theme.textTheme.titleLarge?.copyWith(color: cs.onPrimaryContainer)),
+                            const SizedBox(height: AppTokens.s16),
+                            SegmentedButton<int>(
+                              segments: [
+                                ButtonSegment(value: 0, label: Text(context.tr('Incidents')), icon: const Icon(Icons.report_problem_outlined)),
+                                ButtonSegment(value: 1, label: Text(context.tr('Shelters')), icon: const Icon(Icons.night_shelter_outlined)),
+                                ButtonSegment(value: 2, label: Text(context.tr('Volunteers')), icon: const Icon(Icons.groups_outlined)),
                               ],
+                              selected: {_section},
+                              onSelectionChanged: (v) => setState(() => _section = v.first),
                             ),
-                          ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
-                    const SizedBox(height: AppTokens.s16),
-                    SegmentedButton<int>(
-                      segments: [
-                        ButtonSegment(value: 0, label: Text(context.tr('Incidents')), icon: const Icon(Icons.report_problem_outlined)),
-                        ButtonSegment(value: 1, label: Text(context.tr('Shelters')), icon: const Icon(Icons.night_shelter_outlined)),
-                        ButtonSegment(value: 2, label: Text(context.tr('Volunteers')), icon: const Icon(Icons.groups_outlined)),
-                      ],
-                      selected: {_section},
-                      onSelectionChanged: (v) => setState(() => _section = v.first),
-                    ),
-                    const SizedBox(height: AppTokens.s16),
-                    if (_section == 0)
-                      ...state.incidents.map((inc) => Padding(
-                            padding: const EdgeInsets.only(bottom: AppTokens.s12),
-                            child: ResqCard(
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(AppTokens.s16, 0, AppTokens.s16, 96),
+                      sliver: SliverList.separated(
+                        itemCount: switch (_section) {
+                          0 => state.incidents.length,
+                          1 => state.shelters.length,
+                          _ => state.tasks.length,
+                        },
+                        separatorBuilder: (_, _) => const SizedBox(height: AppTokens.s12),
+                        itemBuilder: (context, index) {
+                          if (_section == 0) {
+                            final inc = state.incidents[index];
+                            return ResqCard(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -114,13 +144,30 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                                   Text(inc.description, style: theme.textTheme.bodyMedium),
                                   if (inc.photoPath != null && File(inc.photoPath!).existsSync()) ...[
                                     const SizedBox(height: AppTokens.s8),
-                                    ClipRRect(
+                                    InkWell(
                                       borderRadius: AppTokens.borderRadiusSm,
-                                      child: Image.file(
-                                        File(inc.photoPath!),
-                                        height: 120,
+                                      onTap: () => showCameraGeoTagPreview(
+                                        context,
+                                        imageFile: File(inc.photoPath!),
+                                        geoTag: inc.photoGeoTag,
+                                        allowRetake: false,
+                                      ),
+                                      child: Container(
+                                        height: 140,
                                         width: double.infinity,
-                                        fit: BoxFit.cover,
+                                        decoration: BoxDecoration(
+                                          color: cs.surfaceContainerHigh,
+                                          borderRadius: AppTokens.borderRadiusSm,
+                                          border: Border.all(color: cs.outlineVariant),
+                                        ),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: Image.file(
+                                          File(inc.photoPath!),
+                                          height: 140,
+                                          width: double.infinity,
+                                          fit: BoxFit.contain,
+                                          cacheWidth: 720,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -162,100 +209,97 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                                     ),
                                 ],
                               ),
-                            ),
-                          )),
-                    if (_section == 1)
-                      ...state.shelters.map((shelter) {
-                        final risk = switch (shelter.availability) {
-                          ShelterAvailability.open => RiskLevel.low,
-                          ShelterAvailability.fillingFast => RiskLevel.medium,
-                          ShelterAvailability.full => RiskLevel.high,
-                        };
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: AppTokens.s12),
-                          child: ResqCard(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(child: Text(shelter.name, style: theme.textTheme.titleMedium)),
-                                    RiskLevelBadge(
-                                      level: risk,
-                                      labelOverride: shelter.availability.name.toUpperCase(),
-                                      compact: true,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: AppTokens.s8),
-                                CapacityBar(
-                                  ratio: shelter.ratio,
-                                  color: RiskLevelBadge.resolve(context, risk).$1,
-                                  leftLabel: shelter.address,
-                                  rightLabel: '${shelter.currentOccupancy}/${shelter.maxCapacity}',
-                                ),
-                                const SizedBox(height: AppTokens.s12),
-                                Wrap(
-                                  spacing: AppTokens.s8,
-                                  runSpacing: AppTokens.s8,
-                                  children: [
-                                    OutlinedButton.icon(
-                                      onPressed: () => state.adjustShelterOccupancy(shelter.id, -10),
-                                      icon: const Icon(Icons.remove_rounded, size: 18),
-                                      label: const Text('-10'),
-                                    ),
-                                    FilledButton.tonalIcon(
-                                      onPressed: () => state.adjustShelterOccupancy(shelter.id, 10),
-                                      icon: const Icon(Icons.add_rounded, size: 18),
-                                      label: Text(context.tr('+10 Occupants')),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }),
-                    if (_section == 2)
-                      ...state.tasks.map((task) => Padding(
-                            padding: const EdgeInsets.only(bottom: AppTokens.s12),
-                            child: ResqCard(
+                            );
+                          }
+                          if (_section == 1) {
+                            final shelter = state.shelters[index];
+                            final risk = switch (shelter.availability) {
+                              ShelterAvailability.open => RiskLevel.low,
+                              ShelterAvailability.fillingFast => RiskLevel.medium,
+                              ShelterAvailability.full => RiskLevel.high,
+                            };
+                            return ResqCard(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Row(
                                     children: [
-                                      Expanded(child: Text(task.title, style: theme.textTheme.titleMedium)),
+                                      Expanded(child: Text(shelter.name, style: theme.textTheme.titleMedium)),
                                       RiskLevelBadge(
-                                        level: task.urgency,
-                                        labelOverride: task.urgency == RiskLevel.high ? 'HIGH' : 'MED',
+                                        level: risk,
+                                        labelOverride: shelter.availability.name.toUpperCase(),
                                         compact: true,
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: AppTokens.s4),
-                                  Text('${task.area} • ${task.skillRequired}', style: theme.textTheme.bodySmall),
+                                  const SizedBox(height: AppTokens.s8),
+                                  CapacityBar(
+                                    ratio: shelter.ratio,
+                                    color: RiskLevelBadge.resolve(context, risk).$1,
+                                    leftLabel: shelter.address,
+                                    rightLabel: '${shelter.currentOccupancy}/${shelter.maxCapacity}',
+                                  ),
                                   const SizedBox(height: AppTokens.s12),
-                                  Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            context.tr(task.assignedVolunteer != null
-                                                ? 'Assigned to: ${task.assignedVolunteer}'
-                                                : 'Unassigned'),
-                                            style: theme.textTheme.labelMedium,
-                                          ),
-                                        ),
-                                        FilledButton.tonal(
-                                          onPressed: () => state.toggleTaskAccepted(task.id),
-                                          child: Text(context.tr(task.accepted ? 'Reassign' : 'Assign Me')),
-                                        ),
-                                      ],
+                                  Wrap(
+                                    spacing: AppTokens.s8,
+                                    runSpacing: AppTokens.s8,
+                                    children: [
+                                      OutlinedButton.icon(
+                                        onPressed: () => state.adjustShelterOccupancy(shelter.id, -10),
+                                        icon: const Icon(Icons.remove_rounded, size: 18),
+                                        label: const Text('-10'),
+                                      ),
+                                      FilledButton.tonalIcon(
+                                        onPressed: () => state.adjustShelterOccupancy(shelter.id, 10),
+                                        icon: const Icon(Icons.add_rounded, size: 18),
+                                        label: Text(context.tr('+10 Occupants')),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
+                            );
+                          }
+                          final task = state.tasks[index];
+                          return ResqCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(child: Text(task.title, style: theme.textTheme.titleMedium)),
+                                    RiskLevelBadge(
+                                      level: task.urgency,
+                                      labelOverride: task.urgency == RiskLevel.high ? 'HIGH' : 'MED',
+                                      compact: true,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: AppTokens.s4),
+                                Text('${task.area} • ${task.skillRequired}', style: theme.textTheme.bodySmall),
+                                const SizedBox(height: AppTokens.s12),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        context.tr(task.assignedVolunteer != null
+                                            ? 'Assigned to: ${task.assignedVolunteer}'
+                                            : 'Unassigned'),
+                                        style: theme.textTheme.labelMedium,
+                                      ),
+                                    ),
+                                    FilledButton.tonal(
+                                      onPressed: () => state.toggleTaskAccepted(task.id),
+                                      child: Text(context.tr(task.accepted ? 'Reassign' : 'Assign Me')),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
-                          )),
+                          );
+                        },
+                      ),
+                    ),
                   ],
                 ),
               ),

@@ -259,13 +259,17 @@ class ShelterInfo {
     return ShelterAvailability.open;
   }
 
-  ShelterInfo copyWith({int? currentOccupancy}) {
+  ShelterInfo copyWith({
+    int? currentOccupancy,
+    String? distanceText,
+    double? distanceKm,
+  }) {
     return ShelterInfo(
       id: id,
       name: name,
       address: address,
-      distanceText: distanceText,
-      distanceKm: distanceKm,
+      distanceText: distanceText ?? this.distanceText,
+      distanceKm: distanceKm ?? this.distanceKm,
       currentOccupancy: currentOccupancy ?? this.currentOccupancy,
       maxCapacity: maxCapacity,
       location: location,

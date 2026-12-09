@@ -60,24 +60,26 @@ class LocationSelectorCard extends StatelessWidget {
                             label: Text(loc.translate('could_not_load_map')),
                           ),
                         )
-                      : FlutterMap(
-                          options: MapOptions(
-                            initialCenter: currentPosition!,
-                            initialZoom: 15.0,
-                          ),
-                          children: [
-                            buildOfflineMapTileLayer(context),
-                            MarkerLayer(
-                              markers: [
-                                Marker(
-                                  point: currentPosition!,
-                                  width: 40,
-                                  height: 40,
-                                  child: Icon(Icons.location_on_rounded, color: cs.error, size: 36),
-                                ),
-                              ],
+                      : RepaintBoundary(
+                          child: FlutterMap(
+                            options: MapOptions(
+                              initialCenter: currentPosition!,
+                              initialZoom: 15.0,
                             ),
-                          ],
+                            children: [
+                              buildOfflineMapTileLayer(context),
+                              MarkerLayer(
+                                markers: [
+                                  Marker(
+                                    point: currentPosition!,
+                                    width: 40,
+                                    height: 40,
+                                    child: Icon(Icons.location_on_rounded, color: cs.error, size: 36),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
             ),
           ),

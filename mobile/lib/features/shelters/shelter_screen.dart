@@ -206,32 +206,34 @@ class _ShelterScreenState extends State<ShelterScreen> {
       borderRadius: AppTokens.borderRadiusMd,
       child: Semantics(
         label: 'Kerala relief shelters map',
-        child: FlutterMap(
-        options: MapOptions(
-          initialCenter: shelters.first.location,
-          initialZoom: 13.5,
-        ),
-        children: [
-          buildOfflineMapTileLayer(context),
-          MarkerLayer(
-            markers: shelters.map((s) {
-              final (risk, _) = ShelterCard.statusInfo(s.availability);
-              final (color, _, _, _, _) = RiskLevelBadge.resolve(context, risk);
-              return Marker(
-                point: s.location,
-                width: 48,
-                height: 48,
-                child: IconButton(
-                  tooltip: '${s.name}, ${s.distanceText}',
-                  style: IconButton.styleFrom(backgroundColor: color),
-                  icon: Icon(Icons.night_shelter_rounded, color: cs.onPrimary, size: 22),
-                  onPressed: () => _openDetails(context, s),
-                ),
-              );
-            }).toList(),
+        child: RepaintBoundary(
+          child: FlutterMap(
+            options: MapOptions(
+              initialCenter: shelters.first.location,
+              initialZoom: 13.5,
+            ),
+            children: [
+              buildOfflineMapTileLayer(context),
+              MarkerLayer(
+                markers: shelters.map((s) {
+                  final (risk, _) = ShelterCard.statusInfo(s.availability);
+                  final (color, _, _, _, _) = RiskLevelBadge.resolve(context, risk);
+                  return Marker(
+                    point: s.location,
+                    width: 48,
+                    height: 48,
+                    child: IconButton(
+                      tooltip: '${s.name}, ${s.distanceText}',
+                      style: IconButton.styleFrom(backgroundColor: color),
+                      icon: Icon(Icons.night_shelter_rounded, color: cs.onPrimary, size: 22),
+                      onPressed: () => _openDetails(context, s),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
       ),
     );
   }

@@ -76,6 +76,7 @@ class ShelterDetailsScreen extends StatelessWidget {
                       height: 190,
                       width: double.infinity,
                       fit: BoxFit.cover,
+                      cacheWidth: 720,
                     ),
                   ),
                 ),

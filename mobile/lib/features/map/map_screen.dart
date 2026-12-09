@@ -29,6 +29,7 @@ class _MapScreenState extends State<MapScreen> {
   static const MethodChannel _navChannel = MethodChannel('resq/navigation');
 
   final MapController _mapController = MapController();
+  final TextEditingController _searchController = TextEditingController();
 
   LatLng get _currentLocation => LocationService.instance.currentLatLng;
   bool get _locationPermissionGranted => LocationService.instance.permissionGranted;
@@ -39,6 +40,16 @@ class _MapScreenState extends State<MapScreen> {
   bool _showIncidents = true;
   String _searchQuery = '';
   int _activeStepIndex = 0;
+  LatLng? _searchedLocation;
+  String? _searchedPlaceLabel;
+  bool _searchingRemotePlace = false;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _mapController.dispose();
+    super.dispose();
+  }
 
   double _metersBetween(LatLng a, LatLng b) {
     return const Distance().as(LengthUnit.Meter, a, b);
@@ -79,6 +90,7 @@ class _MapScreenState extends State<MapScreen> {
   RoadRoute _resolveRoute(ShelterInfo shelter) {
     final preset = MockData.shelterRoutes[shelter.id];
     if (preset != null) {
+      if (!LocationService.instance.hasLiveFix) return preset;
       final farFromDefault = _metersBetween(_currentLocation, preset.polyline.first) > 120;
       if (!farFromDefault) return preset;
       return RoadRoute(
@@ -133,6 +145,151 @@ class _MapScreenState extends State<MapScreen> {
     return sum;
   }
 
+  LatLng _zoneCenter(RiskZonePolygon zone) {
+    if (zone.points.isEmpty) return _currentLocation;
+    double lat = 0;
+    double lng = 0;
+    for (final p in zone.points) {
+      lat += p.latitude;
+      lng += p.longitude;
+    }
+    return LatLng(lat / zone.points.length, lng / zone.points.length);
+  }
+
+  List<_MapSearchResult> _buildSearchResults(
+    String rawQuery,
+    AppStateService state,
+    AppLocalizations loc,
+  ) {
+    final q = rawQuery.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final c = context.resqColors;
+    final hasFix = LocationService.instance.hasLiveFix;
+    final results = <_MapSearchResult>[];
+
+    for (final shelter in state.shelters) {
+      if (shelter.name.toLowerCase().contains(q) ||
+          shelter.address.toLowerCase().contains(q) ||
+          'shelter camp'.contains(q)) {
+        final distLabel = hasFix
+            ? ' • ${_formatDistance(_metersBetween(_currentLocation, shelter.location))}'
+            : '';
+        results.add(
+          _MapSearchResult(
+            icon: Icons.night_shelter_rounded,
+            color: c.riskLowText,
+            title: shelter.name,
+            subtitle: '${loc.tr('Shelter')} • ${shelter.address}$distLabel',
+            point: shelter.location,
+            onSelect: () {
+              if (!_showShelters) setState(() => _showShelters = true);
+              _mapController.move(shelter.location, 14.8);
+              _openShelterSheet(shelter);
+            },
+          ),
+        );
+      }
+    }
+
+    for (final zone in MockData.riskZones) {
+      final levelText = zone.level.name.toLowerCase();
+      if (zone.name.toLowerCase().contains(q) ||
+          zone.advisory.toLowerCase().contains(q) ||
+          levelText.contains(q) ||
+          'risk zone flood'.contains(q)) {
+        final center = _zoneCenter(zone);
+        final (fg, _, _, _, _) = RiskLevelBadge.resolve(context, zone.level);
+        results.add(
+          _MapSearchResult(
+            icon: Icons.layers_rounded,
+            color: fg,
+            title: zone.name,
+            subtitle: '${loc.tr('Risk Zone')} • ${zone.advisory}',
+            point: center,
+            onSelect: () {
+              if (!_showRiskZones) setState(() => _showRiskZones = true);
+              _mapController.move(center, 14.2);
+              _openZoneSheet(zone);
+            },
+          ),
+        );
+      }
+    }
+
+    for (final inc in state.incidents) {
+      if (inc.title.toLowerCase().contains(q) ||
+          inc.area.toLowerCase().contains(q) ||
+          inc.type.label.toLowerCase().contains(q)) {
+        final isRoadBlock = inc.type == IncidentType.roadBlock;
+        results.add(
+          _MapSearchResult(
+            icon: inc.type.icon,
+            color: inc.type == IncidentType.rescueNeed ? c.sos : c.riskMediumText,
+            title: inc.title,
+            subtitle: '${loc.tr(inc.type.label)} • ${inc.area}',
+            point: inc.location,
+            onSelect: () {
+              if (isRoadBlock && !_showBlockedRoads) {
+                setState(() => _showBlockedRoads = true);
+              } else if (!isRoadBlock && !_showIncidents) {
+                setState(() => _showIncidents = true);
+              }
+              _mapController.move(inc.location, 14.8);
+              _openIncidentSheet(inc);
+            },
+          ),
+        );
+      }
+    }
+
+    return results;
+  }
+
+  Future<void> _submitSearch(String raw, List<_MapSearchResult> localMatches) async {
+    FocusScope.of(context).unfocus();
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return;
+
+    if (localMatches.isNotEmpty) {
+      localMatches.first.onSelect();
+      return;
+    }
+
+    if (const bool.fromEnvironment('FLUTTER_TEST') ||
+        AppStateService.instance.isOffline) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context).tr('No offline map match found for that search'),
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _searchingRemotePlace = true);
+    final resolved = await LocationService.searchAddress('$trimmed, Kerala, India');
+    if (!mounted) return;
+    setState(() => _searchingRemotePlace = false);
+
+    if (resolved != null) {
+      setState(() {
+        _searchedLocation = resolved;
+        _searchedPlaceLabel = trimmed;
+      });
+      _mapController.move(resolved, 14.5);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context).tr('Place not found offline or on map'),
+          ),
+        ),
+      );
+    }
+  }
+
   void _startRouteTo(ShelterInfo shelter) {
     setState(() => _activeStepIndex = 0);
     AppStateService.instance.startNavigationTo(shelter);
@@ -168,13 +325,16 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _centerMap() async {
-    _mapController.move(_currentLocation, 14.5);
-    if (!_locationPermissionGranted) {
-      await LocationService.instance.initOnAppStart(
+    final locSvc = LocationService.instance;
+    if (locSvc.hasLiveFix) {
+      _mapController.move(_currentLocation, 14.5);
+    }
+    if (!locSvc.hasLiveFix || !_locationPermissionGranted || !locSvc.serviceEnabled) {
+      await locSvc.initOnAppStart(
         promptSettingsIfDisabled: true,
         forcePrompt: true,
       );
-      if (mounted) {
+      if (mounted && locSvc.hasLiveFix) {
         _mapController.move(_currentLocation, 14.5);
       }
     }
@@ -544,11 +704,19 @@ class _MapScreenState extends State<MapScreen> {
             .where((s) => q.isEmpty || s.name.toLowerCase().contains(q) || s.address.toLowerCase().contains(q))
             .toList();
         final visibleIncidents = state.incidents
-            .where((i) => q.isEmpty || i.title.toLowerCase().contains(q) || i.area.toLowerCase().contains(q))
+            .where(
+              (i) =>
+                  q.isEmpty ||
+                  i.title.toLowerCase().contains(q) ||
+                  i.area.toLowerCase().contains(q) ||
+                  i.type.label.toLowerCase().contains(q),
+            )
             .toList();
+        final searchResults = _buildSearchResults(_searchQuery, state, loc);
 
         final activeShelter = state.activeNavShelter;
-        final nearestShelter = _nearestOpenShelter(state.shelters);
+        final nearestShelter =
+            location.hasLiveFix ? _nearestOpenShelter(state.shelters) : null;
         final activeRoute = activeShelter != null ? _resolveRoute(activeShelter) : null;
         final routePoints = activeRoute?.polyline ?? const <LatLng>[];
         final activeRoadMeters = activeRoute != null ? _totalPolylineMeters(routePoints) : 0.0;
@@ -577,7 +745,8 @@ class _MapScreenState extends State<MapScreen> {
               children: [
                 Semantics(
                   label: 'Interactive Kerala flood risk and response map',
-                  child: FlutterMap(
+                  child: RepaintBoundary(
+                    child: FlutterMap(
                     mapController: _mapController,
                     options: MapOptions(
                       initialCenter: _currentLocation,
@@ -678,29 +847,45 @@ class _MapScreenState extends State<MapScreen> {
                               ),
                             );
                           }),
-                          Marker(
-                            point: currentStep?.waypoint ?? _currentLocation,
-                            width: 48,
-                            height: 48,
-                            child: Semantics(
-                              label: activeShelter != null
-                                  ? 'Active navigation position'
-                                  : 'Your current location',
-                              child: Icon(
-                                activeShelter != null
-                                    ? Icons.navigation_rounded
-                                    : Icons.my_location_rounded,
-                                color: cs.primary,
-                                size: 30,
+                          if (_searchedLocation != null)
+                            Marker(
+                              point: _searchedLocation!,
+                              width: 48,
+                              height: 48,
+                              child: Semantics(
+                                label: _searchedPlaceLabel ?? 'Searched location',
+                                child: Icon(
+                                  Icons.place_rounded,
+                                  color: cs.secondary,
+                                  size: 34,
+                                ),
                               ),
                             ),
-                          ),
+                          if (location.hasLiveFix || activeShelter != null)
+                            Marker(
+                              point: currentStep?.waypoint ?? _currentLocation,
+                              width: 48,
+                              height: 48,
+                              child: Semantics(
+                                label: activeShelter != null
+                                    ? 'Active navigation position'
+                                    : 'Your current location',
+                                child: Icon(
+                                  activeShelter != null
+                                      ? Icons.navigation_rounded
+                                      : Icons.my_location_rounded,
+                                  color: cs.primary,
+                                  size: 30,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ],
+                    ),
                   ),
                 ),
-                // Top area: Google-Maps-style live Turn-by-Turn banner when navigating, else Search + Layer Chips
+                // Top area: Google-Maps-style live Turn-by-Turn banner when navigating, else Search + Results / Layer Chips
                 Positioned(
                   top: AppTokens.s12,
                   left: AppTokens.s16,
@@ -777,20 +962,83 @@ class _MapScreenState extends State<MapScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               ResqSearchField(
-                                hintText: loc.translate('search_areas'),
-                                onChanged: (v) {
-                                  setState(() => _searchQuery = v);
-                                  if (v.trim().isNotEmpty && visibleShelters.isNotEmpty) {
-                                    _mapController.move(visibleShelters.first.location, 14.0);
-                                  }
-                                },
+                                controller: _searchController,
+                                hintText: loc.tr('Search shelters, zones, or roads...'),
+                                onChanged: (v) => setState(() => _searchQuery = v),
+                                onSubmitted: (v) => _submitSearch(v, searchResults),
+                                onClear: () => setState(() {
+                                  _searchQuery = '';
+                                  _searchedLocation = null;
+                                  _searchedPlaceLabel = null;
+                                }),
                               ),
+                              if (_searchingRemotePlace) ...[
+                                const SizedBox(height: AppTokens.s4),
+                                const LinearProgressIndicator(),
+                              ],
                               const SizedBox(height: AppTokens.s8),
-                              SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: [
+                              if (q.isNotEmpty)
+                                ResqCard(
+                                  padding: const EdgeInsets.symmetric(vertical: AppTokens.s4),
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(maxHeight: 220),
+                                    child: searchResults.isEmpty
+                                        ? ListTile(
+                                            dense: true,
+                                            leading: const Icon(Icons.travel_explore_rounded),
+                                            title: Text(
+                                              loc.tr('No local shelters, zones, or incidents match'),
+                                            ),
+                                            subtitle: Text(
+                                              loc.tr('Tap to search Kollam place name on map'),
+                                            ),
+                                            onTap: () => _submitSearch(
+                                              _searchController.text,
+                                              searchResults,
+                                            ),
+                                          )
+                                        : ListView.separated(
+                                            shrinkWrap: true,
+                                            itemCount: searchResults.length,
+                                            separatorBuilder: (_, index) =>
+                                                const Divider(height: 1),
+                                            itemBuilder: (_, index) {
+                                              final item = searchResults[index];
+                                              return ListTile(
+                                                dense: true,
+                                                leading: Icon(item.icon, color: item.color),
+                                                title: Text(
+                                                  item.title,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                                subtitle: Text(
+                                                  item.subtitle,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                                trailing: const Icon(
+                                                  Icons.arrow_forward_ios_rounded,
+                                                  size: 14,
+                                                ),
+                                                onTap: () {
+                                                  FocusScope.of(context).unfocus();
+                                                  _searchController.clear();
+                                                  setState(() => _searchQuery = '');
+                                                  item.onSelect();
+                                                },
+                                              );
+                                            },
+                                          ),
+                                  ),
+                                )
+                              else
+                                SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    children: [
                                       FilterChip(
+                                        visualDensity: VisualDensity.compact,
                                         avatar: const Icon(Icons.layers_rounded, size: 16),
                                         label: Text(loc.tr('Risk Zones')),
                                         selected: _showRiskZones,
@@ -798,6 +1046,7 @@ class _MapScreenState extends State<MapScreen> {
                                       ),
                                       const SizedBox(width: AppTokens.s8),
                                       FilterChip(
+                                        visualDensity: VisualDensity.compact,
                                         avatar: const Icon(Icons.night_shelter_rounded, size: 16),
                                         label: Text(loc.translate('shelters')),
                                         selected: _showShelters,
@@ -805,181 +1054,195 @@ class _MapScreenState extends State<MapScreen> {
                                       ),
                                       const SizedBox(width: AppTokens.s8),
                                       FilterChip(
+                                        visualDensity: VisualDensity.compact,
                                         avatar: const Icon(Icons.block_rounded, size: 16),
-                                        label: Text(loc.tr('Blocked Roads')),
+                                        label: Text(loc.tr('Roads')),
                                         selected: _showBlockedRoads,
                                         onSelected: (v) => setState(() => _showBlockedRoads = v),
                                       ),
                                       const SizedBox(width: AppTokens.s8),
                                       FilterChip(
+                                        visualDensity: VisualDensity.compact,
                                         avatar: const Icon(Icons.report_problem_rounded, size: 16),
                                         label: Text(loc.tr('Incidents')),
                                         selected: _showIncidents,
                                         onSelected: (v) => setState(() => _showIncidents = v),
                                       ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
                             ],
                           ),
                   ),
                 ),
-                Positioned(
-                  right: AppTokens.s16,
-                  bottom: activeShelter != null ? 210 : 148,
-                  child: Column(
-                    children: [
-                      IconButton.filledTonal(
-                        tooltip: 'Center on my location',
-                        icon: const Icon(Icons.my_location_rounded),
-                        onPressed: _centerMap,
-                      ),
-                      const SizedBox(height: AppTokens.s8),
-                      IconButton.filledTonal(
-                        tooltip: 'Toggle map layers',
-                        icon: const Icon(Icons.tune_rounded),
-                        onPressed: _showLayerSheet,
-                      ),
-                    ],
-                  ),
-                ),
+                // Bottom area: stack right-aligned map controls directly above bottom card so they never overlap
                 Positioned(
                   left: AppTokens.s16,
                   right: AppTokens.s16,
-                  bottom: AppTokens.s16,
-                  child: ResponsiveContent(
-                    child: activeShelter != null && activeRoute != null
-                        ? ResqCard(
-                            padding: const EdgeInsets.all(AppTokens.s12),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
+                  bottom: AppTokens.s12,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton.filledTonal(
+                              tooltip: 'Center on my location',
+                              icon: const Icon(Icons.my_location_rounded),
+                              onPressed: _centerMap,
+                            ),
+                            const SizedBox(height: AppTokens.s8),
+                            IconButton.filledTonal(
+                              tooltip: 'Toggle map layers',
+                              icon: const Icon(Icons.tune_rounded),
+                              onPressed: _showLayerSheet,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppTokens.s8),
+                      ResponsiveContent(
+                        child: activeShelter != null && activeRoute != null
+                            ? ResqCard(
+                                padding: const EdgeInsets.all(AppTokens.s12),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            '${_formatEta(activeRoadMeters, state.navTravelMode)} (${_formatDistance(activeRoadMeters)} road)',
-                                            style: theme.textTheme.titleMedium?.copyWith(color: cs.primary),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                '${_formatEta(activeRoadMeters, state.navTravelMode)} (${_formatDistance(activeRoadMeters)} road)',
+                                                style: theme.textTheme.titleMedium?.copyWith(color: cs.primary),
+                                              ),
+                                              Text(
+                                                'Arrives ${_arrivalTimeText(etaMins)} • ${activeShelter.name}',
+                                                style: theme.textTheme.bodySmall,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ],
                                           ),
-                                          Text(
-                                            'Arrives ${_arrivalTimeText(etaMins)} • ${activeShelter.name}',
-                                            style: theme.textTheme.bodySmall,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'End navigation',
-                                      icon: const Icon(Icons.close_rounded),
-                                      onPressed: state.stopNavigation,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: AppTokens.s8),
-                                Wrap(
-                                  spacing: AppTokens.s8,
-                                  runSpacing: AppTokens.s8,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    SegmentedButton<String>(
-                                      segments: [
-                                        ButtonSegment(
-                                          value: 'Walk',
-                                          label: Text(loc.tr('Walk')),
-                                          icon: const Icon(Icons.directions_walk_rounded, size: 16),
                                         ),
-                                        ButtonSegment(
-                                          value: 'Drive',
-                                          label: Text(loc.tr('Drive')),
-                                          icon: const Icon(Icons.directions_car_outlined, size: 16),
+                                        IconButton(
+                                          tooltip: 'End navigation',
+                                          icon: const Icon(Icons.close_rounded),
+                                          onPressed: state.stopNavigation,
                                         ),
                                       ],
-                                      selected: {state.navTravelMode},
-                                      onSelectionChanged: (v) => state.setNavTravelMode(v.first),
                                     ),
-                                    FilledButton.tonalIcon(
-                                      onPressed: () => _showRouteStepsSheet(
-                                        activeShelter,
-                                        activeRoute,
-                                        activeRoadMeters,
-                                        state.navTravelMode,
-                                      ),
-                                      icon: const Icon(Icons.list_alt_rounded, size: 18),
-                                      label: Text(loc.tr('Steps')),
-                                    ),
-                                    FilledButton.icon(
-                                      onPressed: () => _launchGoogleMaps(activeShelter, state.navTravelMode),
-                                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                                      label: Text(loc.tr('Google Maps')),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          )
-                        : ResqCard(
-                            padding: const EdgeInsets.all(AppTokens.s12),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (nearestShelter != null)
-                                  Wrap(
-                                    spacing: AppTokens.s8,
-                                    runSpacing: AppTokens.s8,
-                                    crossAxisAlignment: WrapCrossAlignment.center,
-                                    alignment: WrapAlignment.spaceBetween,
-                                    children: [
-                                      Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(loc.tr('Nearest open camp'), style: theme.textTheme.labelSmall),
-                                          Text(
-                                            '${nearestShelter.name} (${_formatDistance(_totalPolylineMeters(_resolveRoute(nearestShelter).polyline))} road)',
-                                            style: theme.textTheme.titleSmall,
+                                    const SizedBox(height: AppTokens.s8),
+                                    Wrap(
+                                      spacing: AppTokens.s8,
+                                      runSpacing: AppTokens.s8,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      children: [
+                                        SegmentedButton<String>(
+                                          segments: [
+                                            ButtonSegment(
+                                              value: 'Walk',
+                                              label: Text(loc.tr('Walk')),
+                                              icon: const Icon(Icons.directions_walk_rounded, size: 16),
+                                            ),
+                                            ButtonSegment(
+                                              value: 'Drive',
+                                              label: Text(loc.tr('Drive')),
+                                              icon: const Icon(Icons.directions_car_outlined, size: 16),
+                                            ),
+                                          ],
+                                          selected: {state.navTravelMode},
+                                          onSelectionChanged: (v) => state.setNavTravelMode(v.first),
+                                        ),
+                                        FilledButton.tonalIcon(
+                                          onPressed: () => _showRouteStepsSheet(
+                                            activeShelter,
+                                            activeRoute,
+                                            activeRoadMeters,
+                                            state.navTravelMode,
                                           ),
-                                        ],
-                                      ),
-                                      FilledButton.icon(
-                                        onPressed: () => _startRouteTo(nearestShelter),
-                                        icon: const Icon(Icons.directions_rounded, size: 18),
-                                        label: Text(loc.tr('Navigate')),
-                                      ),
-                                    ],
-                                  ),
-                                const SizedBox(height: AppTokens.s8),
-                                Wrap(
-                                  spacing: AppTokens.s12,
-                                  runSpacing: AppTokens.s4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    _LegendChip(
-                                      icon: Icons.warning_amber_rounded,
-                                      color: c.riskMediumText,
-                                      label: 'Risk',
-                                    ),
-                                    _LegendChip(
-                                      icon: Icons.night_shelter_rounded,
-                                      color: c.riskLowText,
-                                      label: 'Shelters',
-                                    ),
-                                    _LegendChip(
-                                      icon: Icons.block_rounded,
-                                      color: c.riskHighText,
-                                      label: 'Blocked',
+                                          icon: const Icon(Icons.list_alt_rounded, size: 18),
+                                          label: Text(loc.tr('Steps')),
+                                        ),
+                                        FilledButton.icon(
+                                          onPressed: () => _launchGoogleMaps(activeShelter, state.navTravelMode),
+                                          icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                                          label: Text(loc.tr('Google Maps')),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
-                              ],
-                            ),
-                          ),
+                              )
+                            : location.hasLiveFix && nearestShelter != null
+                                ? ResqCard(
+                                    padding: const EdgeInsets.all(AppTokens.s12),
+                                    child: Wrap(
+                                      spacing: AppTokens.s8,
+                                      runSpacing: AppTokens.s8,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      alignment: WrapAlignment.spaceBetween,
+                                      children: [
+                                        Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              loc.tr('Nearest open camp'),
+                                              style: theme.textTheme.labelSmall,
+                                            ),
+                                            Text(
+                                              '${nearestShelter.name} (${_formatDistance(_totalPolylineMeters(_resolveRoute(nearestShelter).polyline))} road)',
+                                              style: theme.textTheme.titleSmall,
+                                            ),
+                                          ],
+                                        ),
+                                        FilledButton.icon(
+                                          onPressed: () => _startRouteTo(nearestShelter),
+                                          icon: const Icon(Icons.directions_rounded, size: 18),
+                                          label: Text(loc.tr('Navigate')),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : ResqCard(
+                                    padding: const EdgeInsets.all(AppTokens.s12),
+                                    child: Wrap(
+                                      spacing: AppTokens.s12,
+                                      runSpacing: AppTokens.s8,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      alignment: WrapAlignment.spaceBetween,
+                                      children: [
+                                        Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              loc.tr('GPS location off'),
+                                              style: theme.textTheme.labelSmall,
+                                            ),
+                                            Text(
+                                              loc.tr('Enable GPS for camp distance or tap any pin'),
+                                              style: theme.textTheme.bodyMedium,
+                                            ),
+                                          ],
+                                        ),
+                                        FilledButton.tonalIcon(
+                                          onPressed: _centerMap,
+                                          icon: const Icon(Icons.my_location_rounded, size: 18),
+                                          label: Text(loc.tr('Enable GPS')),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -991,28 +1254,20 @@ class _MapScreenState extends State<MapScreen> {
   }
 }
 
-class _LegendChip extends StatelessWidget {
+class _MapSearchResult {
   final IconData icon;
   final Color color;
-  final String label;
+  final String title;
+  final String subtitle;
+  final LatLng point;
+  final VoidCallback onSelect;
 
-  const _LegendChip({required this.icon, required this.color, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 16, color: color),
-        const SizedBox(width: AppTokens.s4),
-        Flexible(
-          child: Text(
-            label,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.labelMedium,
-          ),
-        ),
-      ],
-    );
-  }
+  const _MapSearchResult({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.point,
+    required this.onSelect,
+  });
 }

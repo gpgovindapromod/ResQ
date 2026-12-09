@@ -1,8 +1,11 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/mock_data.dart';
 import '../models/app_models.dart';
+import 'location_service.dart';
 
 /// Central offline-first state for roles, offline mode, cached reports, and relief workflows.
 class AppStateService extends ChangeNotifier {
@@ -24,19 +27,46 @@ class AppStateService extends ChangeNotifier {
   ShelterInfo? _activeNavShelter;
   String _navTravelMode = 'Walk';
 
-  // User profile mock info
+  /// Fine-grained reactive slices allowing widgets to rebuild only on relevant
+  /// domain mutations while retaining backwards-compatible [ChangeNotifier] support.
+  final ValueNotifier<UserRole> roleNotifier = ValueNotifier<UserRole>(UserRole.citizen);
+  final ValueNotifier<bool> offlineNotifier = ValueNotifier<bool>(false);
+  final ValueNotifier<MockViewState> viewStateNotifier =
+      ValueNotifier<MockViewState>(MockViewState.normal);
+  final ValueNotifier<RiskLevel> riskLevelNotifier = ValueNotifier<RiskLevel>(RiskLevel.medium);
+  final ValueNotifier<ShelterInfo?> navShelterNotifier = ValueNotifier<ShelterInfo?>(null);
+  final ValueNotifier<String> navTravelModeNotifier = ValueNotifier<String>('Walk');
+
+  ValueListenable<UserRole> get roleListenable => roleNotifier;
+  ValueListenable<bool> get offlineListenable => offlineNotifier;
+  ValueListenable<MockViewState> get viewStateListenable => viewStateNotifier;
+  ValueListenable<RiskLevel> get riskLevelListenable => riskLevelNotifier;
+  ValueListenable<ShelterInfo?> get navShelterListenable => navShelterNotifier;
+  ValueListenable<String> get navTravelModeListenable => navTravelModeNotifier;
+
+  // User profile info (synced dynamically with LocationService when GPS is available)
   String userName = 'Govind A Promod';
-  String userLocation = 'Kottarakkara, Kollam';
+  String userLocation = 'Waiting for GPS...';
 
   // Volunteer onboarding state
   bool volunteerAvailable = true;
   final Set<String> volunteerSkills = {'Boat / Logistics', 'First Aid'};
 
-  // Mutable mock lists
+  // Mutable backing lists + O(1) zero-copy unmodifiable views
   final List<IncidentItem> _incidents = List.of(MockData.incidents);
   final List<ShelterInfo> _shelters = List.of(MockData.shelters);
   final List<VolunteerTask> _tasks = List.of(MockData.volunteerTasks);
   final List<DonationCampaign> _campaigns = List.of(MockData.campaigns);
+
+  late final List<IncidentItem> _incidentsView = UnmodifiableListView(_incidents);
+  late final List<ShelterInfo> _sheltersView = UnmodifiableListView(_shelters);
+  late final List<VolunteerTask> _tasksView = UnmodifiableListView(_tasks);
+  late final List<DonationCampaign> _campaignsView = UnmodifiableListView(_campaigns);
+
+  int _sheltersVersion = 0;
+  int _cachedSortVersion = -1;
+  LatLng? _cachedSortOrigin;
+  List<ShelterInfo>? _cachedSortedShelters;
 
   UserRole get role => _role;
   bool get isOffline => _isOffline;
@@ -47,52 +77,93 @@ class AppStateService extends ChangeNotifier {
 
   void startNavigationTo(ShelterInfo shelter, {String? mode}) {
     _activeNavShelter = shelter;
-    if (mode != null) _navTravelMode = mode;
+    navShelterNotifier.value = shelter;
+    if (mode != null) {
+      _navTravelMode = mode;
+      navTravelModeNotifier.value = mode;
+    }
     notifyListeners();
   }
 
   void setNavTravelMode(String mode) {
     _navTravelMode = mode;
+    navTravelModeNotifier.value = mode;
     notifyListeners();
   }
 
   void stopNavigation() {
     _activeNavShelter = null;
+    navShelterNotifier.value = null;
     notifyListeners();
   }
 
   FloodRiskInfo get currentFloodRisk {
+    final loc = LocationService.instance;
+    final dynamicArea = loc.hasLiveFix ? loc.locationName : 'Awaiting GPS Location';
     switch (_riskLevel) {
       case RiskLevel.low:
-        return const FloodRiskInfo(
+        return FloodRiskInfo(
           level: RiskLevel.low,
-          areaName: 'Kollam – Ashtamudi Basin',
+          areaName: dynamicArea,
           tag: 'Normal',
-          description: 'Backwater flow is steady across Kollam. Continue regular travel while keeping emergency contacts saved.',
-          updatedAt: 'Updated 8 mins ago',
+          description: 'Backwater flow is steady in $dynamicArea. Continue regular travel while keeping emergency contacts saved.',
+          updatedAt: 'Live GPS • $dynamicArea',
         );
       case RiskLevel.medium:
-        return MockData.currentRisk;
+        final base = MockData.currentRisk;
+        return FloodRiskInfo(
+          level: base.level,
+          areaName: loc.hasLiveFix ? dynamicArea : base.areaName,
+          tag: base.tag,
+          description: base.description,
+          updatedAt: loc.hasLiveFix ? 'Live GPS • $dynamicArea' : base.updatedAt,
+          disclaimer: base.disclaimer,
+        );
       case RiskLevel.high:
-        return const FloodRiskInfo(
+        return FloodRiskInfo(
           level: RiskLevel.high,
-          areaName: 'Kollam – Ashtamudi Basin',
+          areaName: dynamicArea,
           tag: 'Critical Alert',
-          description: 'Rapid inflow reported along Kallada and Munroe Island belts. Move to higher ground or an open relief camp.',
-          updatedAt: 'Updated 8 mins ago',
+          description: 'Rapid inflow reported near $dynamicArea. Move to higher ground or an open relief camp.',
+          updatedAt: 'Live GPS • $dynamicArea',
         );
     }
   }
 
   void setRiskLevel(RiskLevel level) {
     _riskLevel = level;
+    riskLevelNotifier.value = level;
     notifyListeners();
     _saveString(_riskLevelKey, level.name);
   }
-  List<IncidentItem> get incidents => List.unmodifiable(_incidents);
-  List<ShelterInfo> get shelters => List.unmodifiable(_shelters);
-  List<VolunteerTask> get tasks => List.unmodifiable(_tasks);
-  List<DonationCampaign> get campaigns => List.unmodifiable(_campaigns);
+  List<IncidentItem> get incidents => _incidentsView;
+  List<ShelterInfo> get shelters {
+    final loc = LocationService.instance;
+    if (!loc.hasLiveFix) return _sheltersView;
+
+    final origin = loc.currentLatLng;
+    if (_cachedSortedShelters != null &&
+        _cachedSortVersion == _sheltersVersion &&
+        _cachedSortOrigin == origin) {
+      return _cachedSortedShelters!;
+    }
+
+    const dist = Distance();
+    final updated = _shelters.map((s) {
+      final km = dist.as(LengthUnit.Meter, origin, s.location) / 1000.0;
+      return s.copyWith(
+        distanceKm: km,
+        distanceText: '${km.toStringAsFixed(1)} km',
+      );
+    }).toList()
+      ..sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+
+    _cachedSortOrigin = origin;
+    _cachedSortVersion = _sheltersVersion;
+    return _cachedSortedShelters = UnmodifiableListView(updated);
+  }
+  List<VolunteerTask> get tasks => _tasksView;
+  List<DonationCampaign> get campaigns => _campaignsView;
 
   int get offlineQueuedCount => _incidents.where((i) => i.savedOffline).length;
 
@@ -105,6 +176,7 @@ class AppStateService extends ChangeNotifier {
           (r) => r.key == savedRole,
           orElse: () => UserRole.citizen,
         );
+        roleNotifier.value = _role;
       }
 
       final savedName = prefs.getString(_userNameKey);
@@ -119,6 +191,7 @@ class AppStateService extends ChangeNotifier {
           (r) => r.name == savedRisk,
           orElse: () => RiskLevel.medium,
         );
+        riskLevelNotifier.value = _riskLevel;
       }
 
       final savedAvail = prefs.getBool(_volunteerAvailKey);
@@ -178,6 +251,7 @@ class AppStateService extends ChangeNotifier {
 
   Future<void> setRole(UserRole newRole) async {
     _role = newRole;
+    roleNotifier.value = newRole;
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -187,11 +261,13 @@ class AppStateService extends ChangeNotifier {
 
   void toggleOffline(bool offline) {
     _isOffline = offline;
+    offlineNotifier.value = offline;
     notifyListeners();
   }
 
   void setViewState(MockViewState state) {
     _viewState = state;
+    viewStateNotifier.value = state;
     notifyListeners();
   }
 
@@ -271,6 +347,7 @@ class AppStateService extends ChangeNotifier {
       final s = _shelters[idx];
       final next = (s.currentOccupancy + delta).clamp(0, s.maxCapacity);
       _shelters[idx] = s.copyWith(currentOccupancy: next);
+      _sheltersVersion++;
       notifyListeners();
     }
   }

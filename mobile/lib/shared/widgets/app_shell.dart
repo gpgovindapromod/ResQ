@@ -117,28 +117,30 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final useRail = constraints.maxWidth >= AppTokens.railBreakpoint;
+          final rawStack = IndexedStack(
+            index: _currentIndex,
+            children: List.generate(4, (i) {
+              return Navigator(
+                key: _navKeys[i],
+                onGenerateRoute: (_) => MaterialPageRoute<void>(
+                  builder: (_) => _rootForTab(i),
+                ),
+              );
+            }),
+          );
+
           return AnimatedBuilder(
             animation: state,
-            builder: (context, _) {
+            child: rawStack,
+            builder: (context, cachedStack) {
               final bannerVisible = state.isOffline || state.offlineQueuedCount > 0;
-              final rawStack = IndexedStack(
-                index: _currentIndex,
-                children: List.generate(4, (i) {
-                  return Navigator(
-                    key: _navKeys[i],
-                    onGenerateRoute: (_) => MaterialPageRoute<void>(
-                      builder: (_) => _rootForTab(i),
-                    ),
-                  );
-                }),
-              );
               final tabStack = bannerVisible
                   ? MediaQuery.removePadding(
                       context: context,
                       removeTop: true,
-                      child: rawStack,
+                      child: cachedStack!,
                     )
-                  : rawStack;
+                  : cachedStack!;
 
               final body = Column(
                 children: [

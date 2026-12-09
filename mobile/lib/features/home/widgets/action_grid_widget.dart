@@ -76,6 +76,7 @@ class ActionGridWidget extends StatelessWidget {
                         child: Image.asset(
                           'assets/images/kollam_map.jpg',
                           fit: BoxFit.cover,
+                          cacheWidth: 720,
                         ),
                       ),
                       Align(

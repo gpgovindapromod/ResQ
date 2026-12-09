@@ -27,8 +27,10 @@ class ReportScreen extends StatefulWidget {
 class _ReportScreenState extends State<ReportScreen> {
   final _formKey = GlobalKey<FormState>();
   IncidentType _selectedType = IncidentType.flood;
-  LatLng? _currentPosition = const LatLng(8.8932, 76.6141);
-  String _locationName = 'Thevally, Kollam (8.8932, 76.6141)';
+  LatLng? _currentPosition = LocationService.instance.hasLiveFix
+      ? LocationService.instance.currentLatLng
+      : null;
+  String _locationName = LocationService.instance.locationName;
   bool _isLoadingLocation = true;
   bool _isSubmitting = false;
 
@@ -80,9 +82,10 @@ class _ReportScreenState extends State<ReportScreen> {
           _imageFile = tagged.file;
           _photoGeoTag = tagged.tag;
           _currentPosition = LatLng(tagged.tag.latitude, tagged.tag.longitude);
-          _locationName = tagged.tag.isGpsVerified
-              ? '${tagged.tag.locality} (${tagged.tag.latitude.toStringAsFixed(4)}, ${tagged.tag.longitude.toStringAsFixed(4)})'
-              : 'GPS off • Using Kollam fallback (${tagged.tag.latitude.toStringAsFixed(4)}, ${tagged.tag.longitude.toStringAsFixed(4)})';
+          final coordStr = LocationService.formatCoordinates(_currentPosition!);
+          _locationName = tagged.tag.locality == coordStr
+              ? coordStr
+              : '${tagged.tag.locality} ($coordStr)';
         });
       } else {
         setState(() {
@@ -107,12 +110,19 @@ class _ReportScreenState extends State<ReportScreen> {
     }
     if (!mounted) return;
     final pos = location.currentLatLng;
+    final coordStr = LocationService.formatCoordinates(pos);
     setState(() {
-      _currentPosition = pos;
-      if (!location.serviceEnabled) {
-        _locationName = 'GPS off • Using Kollam fallback (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
-      } else if (location.permissionGranted) {
-        _locationName = '${location.locationName} (${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)})';
+      if (!location.serviceEnabled && !location.hasLiveFix) {
+        _currentPosition = null;
+        _locationName = 'GPS off • Enable location to capture coordinates';
+      } else if (!location.permissionGranted && !location.hasLiveFix) {
+        _currentPosition = null;
+        _locationName = 'Location permission required';
+      } else {
+        _currentPosition = pos;
+        _locationName = location.locationName == coordStr || !location.hasLiveFix
+            ? location.locationName
+            : '${location.locationName} ($coordStr)';
       }
       _isLoadingLocation = false;
     });

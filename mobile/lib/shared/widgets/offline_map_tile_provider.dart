@@ -1,87 +1,102 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
+import '../../core/services/app_state_service.dart';
 
-/// Offline-first tile provider rendering real Web Mercator Kollam coastline, Ashtamudi backwaters,
-/// Kallada river channels, and Kollam arterial roads continuously across tile boundaries.
+/// Hybrid offline-first OpenStreetMap + topographic fallback [TileProvider]:
+/// 1. Bundled real OSM street tiles (`assets/map_tiles/{z}_{x}_{y}.png`, z11-z15)
+/// 2. Persistent on-device cached OSM tiles (`resq_osm_cache`)
+/// 3. Live OpenStreetMap fetch (when online) saved to disk for future offline use
+/// 4. Seamless topographic/coastline/road vector fallback outside cached coverage
 class OfflineBackwaterTileProvider extends TileProvider {
   final Color landColor;
   final Color waterColor;
-  final Color gridColor;
   final Color roadColor;
   final Color primaryRoadColor;
+  final bool allowNetworkFetch;
 
   OfflineBackwaterTileProvider({
     required this.landColor,
     required this.waterColor,
-    required this.gridColor,
     required this.roadColor,
     required this.primaryRoadColor,
+    this.allowNetworkFetch = true,
   });
 
   @override
   ImageProvider<Object> getImage(TileCoordinates coordinates, TileLayer options) {
-    return _OfflineTileImageProvider(
+    return _HybridOfflineTileImageProvider(
       x: coordinates.x,
       y: coordinates.y,
       z: coordinates.z,
       landColor: landColor,
       waterColor: waterColor,
-      gridColor: gridColor,
       roadColor: roadColor,
       primaryRoadColor: primaryRoadColor,
+      allowNetworkFetch: allowNetworkFetch,
     );
   }
 }
 
-/// Shared offline [TileLayer] matching the active light or dark Kerala Backwaters theme.
+/// Shared offline-capable [TileLayer] serving real bundled OpenStreetMap tiles
+/// for Kollam/Karicode offline, plus disk-cached live tiles & vector fallback.
 TileLayer buildOfflineMapTileLayer(BuildContext context) {
   final theme = Theme.of(context);
   final cs = theme.colorScheme;
+  final isOffline = AppStateService.instance.isOffline;
+  final inTest = !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+
   return TileLayer(
+    maxNativeZoom: 15,
+    maxZoom: 18,
+    minZoom: 10,
     tileDisplay: const TileDisplay.instantaneous(),
     tileProvider: OfflineBackwaterTileProvider(
       landColor: theme.scaffoldBackgroundColor,
       waterColor: cs.primaryContainer.withValues(alpha: 0.78),
-      gridColor: cs.outlineVariant.withValues(alpha: 0.4),
-      roadColor: cs.outline.withValues(alpha: 0.55),
-      primaryRoadColor: cs.primary.withValues(alpha: 0.28),
+      roadColor: cs.outline.withValues(alpha: 0.65),
+      primaryRoadColor: cs.primary.withValues(alpha: 0.35),
+      allowNetworkFetch: !isOffline && !kIsWeb && !inTest,
     ),
   );
 }
 
 @immutable
-class _OfflineTileImageProvider extends ImageProvider<_OfflineTileImageProvider> {
+class _HybridOfflineTileImageProvider extends ImageProvider<_HybridOfflineTileImageProvider> {
   final int x;
   final int y;
   final int z;
   final Color landColor;
   final Color waterColor;
-  final Color gridColor;
   final Color roadColor;
   final Color primaryRoadColor;
+  final bool allowNetworkFetch;
 
-  const _OfflineTileImageProvider({
+  static final HttpClient _httpClient = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 4);
+
+  const _HybridOfflineTileImageProvider({
     required this.x,
     required this.y,
     required this.z,
     required this.landColor,
     required this.waterColor,
-    required this.gridColor,
     required this.roadColor,
     required this.primaryRoadColor,
+    required this.allowNetworkFetch,
   });
 
-  // Real geographic polygons (Web Mercator lat/lng) for Kollam coastline & Ashtamudi Lake
   static const List<LatLng> _arabianSeaPolygon = [
     LatLng(8.98, 76.45),
     LatLng(8.98, 76.555),
     LatLng(8.93, 76.563),
     LatLng(8.898, 76.571),
-    LatLng(8.882, 76.574), // Kollam Beach / Tangasseri coast
+    LatLng(8.882, 76.574),
     LatLng(8.855, 76.588),
     LatLng(8.80, 76.610),
     LatLng(8.80, 76.45),
@@ -93,39 +108,34 @@ class _OfflineTileImageProvider extends ImageProvider<_OfflineTileImageProvider>
     LatLng(8.942, 76.632),
     LatLng(8.918, 76.640),
     LatLng(8.904, 76.618),
-    LatLng(8.898, 76.601), // Thevally backwater bend
+    LatLng(8.898, 76.601),
     LatLng(8.906, 76.588),
     LatLng(8.928, 76.572),
   ];
 
-  // Kollam arterial road network polylines (lat/lng continuous across zoom/pan tiles)
   static const List<List<LatLng>> _kollamRoads = [
-    // NH-66 / Kollam North-South Highway Corridor
     [
       LatLng(8.96, 76.584),
       LatLng(8.925, 76.591),
       LatLng(8.900, 76.595),
-      LatLng(8.888, 76.596), // Chinnakada Jn
+      LatLng(8.888, 76.596),
       LatLng(8.874, 76.612),
       LatLng(8.852, 76.636),
     ],
-    // Chinnakada - Thevally - High School Jn - Munroe link
     [
       LatLng(8.888, 76.596),
       LatLng(8.894, 76.598),
-      LatLng(8.897, 76.602), // Thevally
+      LatLng(8.897, 76.602),
       LatLng(8.905, 76.607),
       LatLng(8.922, 76.622),
     ],
-    // Chinnakada - Residency Road - Kadappakada - Kottarakkara Road
     [
       LatLng(8.888, 76.596),
       LatLng(8.891, 76.608),
-      LatLng(8.896, 76.625), // Kadappakada
+      LatLng(8.896, 76.625),
       LatLng(8.904, 76.648),
       LatLng(8.935, 76.705),
     ],
-    // Asramam & Lakefront Link
     [
       LatLng(8.897, 76.602),
       LatLng(8.891, 76.612),
@@ -151,30 +161,102 @@ class _OfflineTileImageProvider extends ImageProvider<_OfflineTileImageProvider>
   }
 
   @override
-  Future<_OfflineTileImageProvider> obtainKey(ImageConfiguration configuration) {
-    return SynchronousFuture<_OfflineTileImageProvider>(this);
+  Future<_HybridOfflineTileImageProvider> obtainKey(ImageConfiguration configuration) {
+    return SynchronousFuture<_HybridOfflineTileImageProvider>(this);
   }
 
   @override
   ImageStreamCompleter loadImage(
-    _OfflineTileImageProvider key,
+    _HybridOfflineTileImageProvider key,
     ImageDecoderCallback decode,
   ) {
-    return OneFrameImageStreamCompleter(_renderTile(key));
+    return OneFrameImageStreamCompleter(_loadTile(key, decode));
   }
 
-  Future<ImageInfo> _renderTile(_OfflineTileImageProvider key) async {
+  Future<ImageInfo> _loadTile(
+    _HybridOfflineTileImageProvider key,
+    ImageDecoderCallback decode,
+  ) async {
+    // Tier 1: Pre-bundled offline OpenStreetMap tiles inside app assets
+    final assetKey = 'assets/map_tiles/${key.z}_${key.x}_${key.y}.png';
+    try {
+      final data = await rootBundle.load(assetKey);
+      if (data.lengthInBytes > 0) {
+        return await _decodeBytes(data.buffer.asUint8List(), decode);
+      }
+    } catch (_) {
+      // Asset tile not bundled for this coordinate/zoom; check disk cache next.
+    }
+
+    // Tier 2: Persistent on-device cached OSM tiles from prior sessions
+    File? cacheFile;
+    if (!kIsWeb) {
+      cacheFile = File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}resq_osm_cache'
+        '${Platform.pathSeparator}${key.z}_${key.x}_${key.y}.png',
+      );
+      try {
+        if (await cacheFile.exists()) {
+          final bytes = await cacheFile.readAsBytes();
+          if (bytes.isNotEmpty) {
+            return await _decodeBytes(bytes, decode);
+          }
+        }
+      } catch (_) {
+        // Corrupt cache file; ignore and fall through.
+      }
+    }
+
+    // Tier 3: Live OpenStreetMap tile fetch when online, saved offline for reuse
+    if (key.allowNetworkFetch && key.z >= 10 && key.z <= 17) {
+      try {
+        final uri = Uri.https('tile.openstreetmap.org', '/${key.z}/${key.x}/${key.y}.png');
+        final req = await _httpClient.getUrl(uri).timeout(const Duration(seconds: 4));
+        req.headers.set(HttpHeaders.userAgentHeader, 'ResQ-Disaster-App/1.0');
+        final resp = await req.close().timeout(const Duration(seconds: 4));
+        if (resp.statusCode == 200) {
+          final bytes = await consolidateHttpClientResponseBytes(resp);
+          if (bytes.isNotEmpty) {
+            if (cacheFile != null) {
+              cacheFile.parent.create(recursive: true).then((_) {
+                cacheFile?.writeAsBytes(bytes, flush: false);
+              }).catchError((_) {});
+            }
+            return await _decodeBytes(bytes, decode);
+          }
+        }
+      } catch (_) {
+        // Offline or network timeout; fall back cleanly to vector terrain tile.
+      }
+    }
+
+    // Tier 4: Offline topographic/water/road vector fallback
+    return _renderFallbackTile(key);
+  }
+
+  Future<ImageInfo> _decodeBytes(Uint8List bytes, ImageDecoderCallback decode) async {
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    ui.Codec? codec;
+    try {
+      codec = await decode(buffer);
+      final frame = await codec.getNextFrame();
+      return ImageInfo(image: frame.image, scale: 1.0);
+    } finally {
+      codec?.dispose();
+      buffer.dispose();
+    }
+  }
+
+  Future<ImageInfo> _renderFallbackTile(_HybridOfflineTileImageProvider key) async {
     const double tileSize = 256;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
 
-    // 1. Base land canvas
     canvas.drawRect(
       const Rect.fromLTWH(0, 0, tileSize, tileSize),
       Paint()..color = key.landColor,
     );
 
-    // 2. Real Slippy-Map geographic water bodies (Arabian Sea + Ashtamudi Lake)
     final waterPaint = Paint()
       ..color = key.waterColor
       ..style = PaintingStyle.fill;
@@ -193,7 +275,6 @@ class _OfflineTileImageProvider extends ImageProvider<_OfflineTileImageProvider>
       canvas.drawPath(path, waterPaint);
     }
 
-    // 3. Kallada river channel
     final riverPath = Path();
     for (var i = 0; i < _kalladaRiver.length; i++) {
       final pt = _projectToTile(_kalladaRiver[i], key.x, key.y, key.z, tileSize);
@@ -213,17 +294,6 @@ class _OfflineTileImageProvider extends ImageProvider<_OfflineTileImageProvider>
         ..style = PaintingStyle.stroke,
     );
 
-    // 4. Crisp background urban block grid
-    final gridPaint = Paint()
-      ..color = key.gridColor
-      ..strokeWidth = 1.0
-      ..style = PaintingStyle.stroke;
-    for (var offset = 64.0; offset < tileSize; offset += 64.0) {
-      canvas.drawLine(Offset(offset, 0), Offset(offset, tileSize), gridPaint);
-      canvas.drawLine(Offset(0, offset), Offset(tileSize, offset), gridPaint);
-    }
-
-    // 5. Real projected Kollam arterial roads (NH-66, Thevally, Kadappakada, Asramam)
     final casingPaint = Paint()
       ..color = key.primaryRoadColor
       ..strokeWidth = (key.z >= 14 ? 7.0 : 4.5)
@@ -260,18 +330,26 @@ class _OfflineTileImageProvider extends ImageProvider<_OfflineTileImageProvider>
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
-    return other is _OfflineTileImageProvider &&
+    return other is _HybridOfflineTileImageProvider &&
         other.x == x &&
         other.y == y &&
         other.z == z &&
         other.landColor == landColor &&
         other.waterColor == waterColor &&
-        other.gridColor == gridColor &&
         other.roadColor == roadColor &&
-        other.primaryRoadColor == primaryRoadColor;
+        other.primaryRoadColor == primaryRoadColor &&
+        other.allowNetworkFetch == allowNetworkFetch;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(x, y, z, landColor, waterColor, gridColor, roadColor, primaryRoadColor);
+  int get hashCode => Object.hash(
+        x,
+        y,
+        z,
+        landColor,
+        waterColor,
+        roadColor,
+        primaryRoadColor,
+        allowNetworkFetch,
+      );
 }

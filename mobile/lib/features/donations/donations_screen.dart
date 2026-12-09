@@ -21,15 +21,10 @@ class DonationsScreen extends StatelessWidget {
     final theme = Theme.of(context);
     int selectedAmount = 500;
 
-    showModalBottomSheet<void>(
+    showResqModalSheet<void>(
       context: context,
-      isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          return SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(AppTokens.s16, 0, AppTokens.s16, AppTokens.s24),
-              child: Column(
+        builder: (ctx, setSheetState) => Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -78,9 +73,6 @@ class DonationsScreen extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
-          );
-        },
       ),
     );
   }

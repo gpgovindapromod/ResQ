@@ -4,16 +4,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geocoding/geocoding.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:resq/core/config/app_config.dart';
 import 'package:resq/core/data/mock_data.dart';
 import 'package:resq/core/localization/app_localizations.dart';
 import 'package:resq/core/models/app_models.dart';
+import 'package:resq/core/network/api_client.dart';
+import 'package:resq/core/network/api_models.dart';
+import 'package:resq/core/repositories/disaster_repositories.dart';
 import 'package:resq/core/routes/app_router.dart';
 import 'package:resq/core/services/app_state_service.dart';
 import 'package:resq/core/services/geo_tag_service.dart';
 import 'package:resq/core/services/location_service.dart';
 import 'package:resq/core/services/theme_service.dart';
+import 'package:resq/core/state/async_state.dart';
 import 'package:resq/core/theme/app_theme.dart';
 import 'package:resq/features/alerts/alerts_screen.dart';
 import 'package:resq/features/auth/auth_screen.dart';
@@ -29,9 +35,9 @@ import 'package:resq/features/report/widgets/photo_upload_card.dart';
 import 'package:resq/features/safety/safety_guides_screen.dart';
 import 'package:resq/features/shelters/shelter_details_screen.dart';
 import 'package:resq/features/shelters/shelter_screen.dart';
-import 'package:resq/features/splash/splash_screen.dart';
 import 'package:resq/features/volunteer/volunteer_screen.dart';
 import 'package:resq/shared/widgets/app_shell.dart';
+import 'package:resq/shared/widgets/resq_card.dart';
 import 'package:resq/shared/widgets/sos_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -68,9 +74,8 @@ Widget _wrap({
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() async {
-    await AppLocalizations(const Locale('en')).load();
-    await AppLocalizations(const Locale('ml')).load();
+  setUpAll(() {
+    // Synchronous dart-backed localizations require no async preload.
   });
 
   setUp(() {
@@ -322,15 +327,51 @@ void main() {
     expect(find.text('Volunteer Onboarding & Task Feed'), findsOneWidget);
   });
 
-  testWidgets('Map shows road route, turn-by-turn banner, and Google Maps launch option', (tester) async {
+  testWidgets('Map hides unopted Navigate popup without GPS, avoids control overlap, and shows road route once GPS is active', (tester) async {
     await tester.binding.setSurfaceSize(const Size(411, 891));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final prevFix = LocationService.instance.hasLiveFix;
+    final prevPos = LocationService.instance.currentLatLng;
+    final prevName = LocationService.instance.locationName;
+    addTearDown(() {
+      LocationService.instance.setTestLocation(
+        hasFix: prevFix,
+        coordinates: prevPos,
+        name: prevName,
+      );
+      tester.binding.setSurfaceSize(null);
+    });
+    LocationService.instance.setTestLocation(hasFix: false);
     AppStateService.instance.stopNavigation();
 
     await tester.pumpWidget(_wrap(child: const MapScreen(), textScale: 1.5));
     await tester.pump();
+    expect(find.text('GPS location off'), findsOneWidget);
+    expect(find.text('Enable GPS'), findsOneWidget);
+    expect(find.text('Nearest open camp'), findsNothing);
+    expect(find.text('Navigate'), findsNothing);
+
+    // Verify map control buttons never overlap the bottom card
+    final layersButtonRect = tester.getRect(find.byTooltip('Toggle map layers'));
+    final enableGpsCardRect = tester.getRect(
+      find.ancestor(of: find.text('GPS location off'), matching: find.byType(ResqCard)).first,
+    );
+    expect(layersButtonRect.bottom <= enableGpsCardRect.top, isTrue);
+
+    // Enable live GPS fix and verify Nearest open camp -> Navigate -> Turn-by-Turn route
+    LocationService.instance.setTestLocation(
+      hasFix: true,
+      coordinates: const LatLng(8.8932, 76.6141),
+      name: 'Kollam Junction',
+    );
+    await tester.pump();
     expect(find.text('Nearest open camp'), findsOneWidget);
     expect(find.text('Navigate'), findsOneWidget);
+
+    final layersAfterGps = tester.getRect(find.byTooltip('Toggle map layers'));
+    final campCardAfterGps = tester.getRect(
+      find.ancestor(of: find.text('Nearest open camp'), matching: find.byType(ResqCard)).first,
+    );
+    expect(layersAfterGps.bottom <= campCardAfterGps.top, isTrue);
 
     await tester.tap(find.text('Navigate'));
     await tester.pump();
@@ -347,6 +388,26 @@ void main() {
     await tester.tap(find.text('Steps'));
     await tester.pumpAndSettle();
     expect(find.text('Turn-by-Turn Directions'), findsOneWidget);
+  });
+
+  testWidgets('Map interactive search matches shelters, risk zones, and incidents and opens details', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 780));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    AppStateService.instance.stopNavigation();
+
+    await tester.pumpWidget(_wrap(child: const MapScreen(), textScale: 1.3));
+    await tester.pump();
+
+    final searchField = find.byType(TextField);
+    expect(searchField, findsOneWidget);
+
+    await tester.enterText(searchField, 'Asramam');
+    await tester.pump();
+    expect(find.text('Asramam Lakefront Ward'), findsOneWidget);
+
+    await tester.tap(find.text('Asramam Lakefront Ward'));
+    await tester.pumpAndSettle();
+    expect(find.text('AI-assisted classification, not an exact prediction'), findsOneWidget);
   });
 
   testWidgets('AuthScreen switches cleanly between Login and Sign Up with validation', (tester) async {
@@ -464,58 +525,28 @@ void main() {
     expect(deniedCalls, isNot(contains('openLocationSettings')));
   });
 
-  testWidgets('SplashScreen renders redesigned two-tone layout without overflow and routes cleanly', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(320, 568));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-
-    final errors = <FlutterErrorDetails>[];
-    final prev = FlutterError.onError;
-    FlutterError.onError = (details) => errors.add(details);
-
-    try {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.lightTheme,
-          darkTheme: AppTheme.darkTheme,
-          themeMode: ThemeMode.light,
-          locale: const Locale('en'),
-          supportedLocales: const [Locale('en'), Locale('ml')],
-          localizationsDelegates: const [
-            AppLocalizations.delegate,
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          builder: (context, widget) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2.0)),
-            child: widget ?? const SizedBox.shrink(),
-          ),
-          onGenerateRoute: AppRouter.generateRoute,
-          home: const SplashScreen(),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 500));
-
-      expect(find.text('KERALA FLOOD & RELIEF'), findsOneWidget);
-      expect(find.text('ResQ'), findsOneWidget);
-      expect(find.text('Predict. Respond. Recover.'), findsOneWidget);
-      expect(errors, isEmpty);
-
-      // Flush 3s routing timer cleanly.
-      await tester.pump(const Duration(milliseconds: 2600));
-      await tester.pumpAndSettle();
-    } finally {
-      FlutterError.onError = prev;
-    }
-  });
-
-  test('LocationService resolves Kollam localities offline without network geocoding', () {
-    expect(LocationService.resolveOfflineLocality(const LatLng(8.8968, 76.6015)), 'Thevally, Kollam');
-    expect(LocationService.resolveOfflineLocality(const LatLng(8.8879, 76.5964)), 'Chinnakada, Kollam');
-    expect(
-      LocationService.resolveOfflineLocality(const LatLng(10.8505, 76.2711)),
-      'Kerala (10.85, 76.27)',
+  test('LocationService resolves localities dynamically via geocoding and falls back to live coordinates offline', () async {
+    final dynamicKaricode = await LocationService.resolveLocalityName(
+      const LatLng(8.9164, 76.6326),
+      lookup: (_, _) async => [
+        const Placemark(subLocality: 'Karicode', locality: 'Kollam', administrativeArea: 'Kerala'),
+      ],
     );
+    expect(dynamicKaricode, 'Karicode, Kollam');
+
+    final dynamicAnywhere = await LocationService.resolveLocalityName(
+      const LatLng(9.9312, 76.2673),
+      lookup: (_, _) async => [
+        const Placemark(locality: 'Fort Kochi', subAdministrativeArea: 'Ernakulam'),
+      ],
+    );
+    expect(dynamicAnywhere, 'Fort Kochi, Ernakulam');
+
+    final offlineCoordsOnly = await LocationService.resolveLocalityName(
+      const LatLng(8.9164, 76.6326),
+      lookup: (_, _) async => throw Exception('offline'),
+    );
+    expect(offlineCoordsOnly, '8.9164° N, 76.6326° E');
   });
 
   test('AppStateService persists offline queued incidents and profile edits across init', () async {
@@ -641,7 +672,7 @@ void main() {
     final sourceFile = File('${tempDir.path}${Platform.pathSeparator}camera_raw.png');
     await sourceFile.writeAsBytes(bd!.buffer.asUint8List(), flush: true);
 
-    LocationService.instance.currentLatLng = const LatLng(8.8968, 76.6015);
+    LocationService.instance.currentLatLng = const LatLng(8.9164, 76.6326);
     LocationService.instance.serviceEnabled = true;
     LocationService.instance.permissionGranted = true;
 
@@ -649,22 +680,25 @@ void main() {
     final result = await GeoTagService.tagCameraPhoto(
       sourceFile,
       locationService: LocationService.instance,
+      lookup: (_, _) async => [
+        const Placemark(subLocality: 'Karicode', locality: 'Kollam'),
+      ],
       capturedAt: fixedTime,
       refreshGps: false,
     );
 
     expect(result.file.path, contains('resq_geotag_'));
     expect(await result.file.exists(), isTrue);
-    expect(result.tag.locality, 'Thevally, Kollam');
+    expect(result.tag.locality, 'Karicode, Kollam');
     expect(result.tag.isGpsVerified, isTrue);
-    expect(result.tag.formattedCoordinates, '8.89680° N, 76.60150° E');
+    expect(result.tag.formattedCoordinates, '8.91640° N, 76.63260° E');
 
     final stampedBytes = await result.file.readAsBytes();
     final meta = GeoTagService.readPngTextMetadata(stampedBytes);
     expect(meta['Software'], 'ResQ Offline GeoTag');
-    expect(meta['ResQ-Locality'], 'Thevally, Kollam');
-    expect(meta['ResQ-Latitude'], '8.896800');
-    expect(meta['ResQ-Longitude'], '76.601500');
+    expect(meta['ResQ-Locality'], 'Karicode, Kollam');
+    expect(meta['ResQ-Latitude'], '8.916400');
+    expect(meta['ResQ-Longitude'], '76.632600');
     expect(meta['ResQ-GPS-Verified'], 'true');
 
     // Confirm Persistence in AppStateService
@@ -675,10 +709,10 @@ void main() {
         id: 'inc_geotag_1',
         type: IncidentType.flood,
         title: 'Flood Reported',
-        area: 'Thevally, Kollam',
+        area: 'Karicode, Kollam',
         description: 'Bridge approach waterlogged.',
         timestamp: 'Just now',
-        location: const LatLng(8.8968, 76.6015),
+        location: const LatLng(8.9164, 76.6326),
         photoPath: result.file.path,
         photoGeoTag: result.tag,
       ),
@@ -689,8 +723,8 @@ void main() {
     final loaded = AppStateService.instance.incidents.firstWhere((i) => i.id == 'inc_geotag_1');
     expect(loaded.photoPath, result.file.path);
     expect(loaded.photoGeoTag, isNotNull);
-    expect(loaded.photoGeoTag!.locality, 'Thevally, Kollam');
-    expect(loaded.photoGeoTag!.formattedCoordinates, '8.89680° N, 76.60150° E');
+    expect(loaded.photoGeoTag!.locality, 'Karicode, Kollam');
+    expect(loaded.photoGeoTag!.formattedCoordinates, '8.91640° N, 76.63260° E');
   });
 
   testWidgets('PhotoUploadCard shows Camera (Geo-Tag) option and renders tagged photo info cleanly', (tester) async {
@@ -815,7 +849,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Open Preview'));
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
 
     expect(find.text('Geo-Tagged Photo Preview'), findsOneWidget);
     expect(find.text('GPS Verified'), findsOneWidget);
@@ -827,9 +861,143 @@ void main() {
     final usePhotoFinder = find.text('Use Photo');
     await tester.ensureVisible(usePhotoFinder);
     await tester.tap(usePhotoFinder);
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
 
     expect(decision, CameraPreviewDecision.confirm);
     expect(find.text('Geo-Tagged Photo Preview'), findsNothing);
   });
+
+  testWidgets('Offline map loads real bundled OpenStreetMap PNG tiles for Kollam & Karicode', (tester) async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final kollamCenterTile = await rootBundle.load('assets/map_tiles/14_11679_7784.png');
+    expect(kollamCenterTile.lengthInBytes, greaterThan(500));
+    expect(kollamCenterTile.buffer.asUint8List().sublist(0, 4), [137, 80, 78, 71]);
+
+    final karicodeStreetTile = await rootBundle.load('assets/map_tiles/15_23359_15569.png');
+    expect(karicodeStreetTile.lengthInBytes, greaterThan(500));
+    expect(karicodeStreetTile.buffer.asUint8List().sublist(0, 4), [137, 80, 78, 71]);
+  });
+
+  test('Scalability layers: AppConfig, PaginatedListController, RestApiClient offline handling, and RBAC AppRouter guards', () async {
+    addTearDown(() {
+      AppConfig.reset();
+      RepositoryRegistry.reset();
+      AppRouter.unregisterFeatureRoute('/custom-module');
+    });
+
+    // 1. Environment config & overrides
+    AppConfig.configureForTest(
+      const AppConfig(
+        flavor: AppFlavor.staging,
+        apiBaseUrl: '',
+        graphQlEndpoint: '/graphql',
+        networkTimeout: Duration(seconds: 5),
+        features: FeatureFlags(analyticsEnabled: true),
+      ),
+    );
+    expect(AppConfig.current.flavor, AppFlavor.staging);
+    expect(AppConfig.current.hasConfiguredBackend, isFalse);
+    expect(AppConfig.current.features.analyticsEnabled, isTrue);
+
+    // 2. Offline RestApiClient cleanly surfaces typed offline failure instead of throwing
+    final offlineResult = await RestApiClient(config: AppConfig.current).get<String>(
+      '/v1/alerts',
+      parser: (json) => json.toString(),
+    );
+    expect(offlineResult, isA<ApiFailure<String>>());
+    expect((offlineResult as ApiFailure<String>).error.type, NetworkErrorType.offline);
+
+    // 3. Pagination controller + local repository slicing
+    final controller = PaginatedListController<AlertNotice>(
+      pageSize: 2,
+      fetcher: (req) => RepositoryRegistry.instance.alerts.fetchAlerts(req),
+    );
+    await controller.loadInitial();
+    expect(controller.state, isA<AsyncData<List<AlertNotice>>>());
+    expect(controller.items.length, 2);
+    expect(controller.hasMore, isTrue);
+    await controller.loadMore();
+    expect(controller.items.length, greaterThan(2));
+
+    // 4. Route deep-link normalization, RBAC guards, and modular feature registration
+    expect(AppRouter.normalizeRoutePath('resq://app/shelters/?id=s1'), '/shelters');
+    final unauthGuard = AppRouter.evaluateGuard(
+      AppRouter.dashboard,
+      isAuthenticated: false,
+      activeRole: UserRole.authority,
+    );
+    expect(unauthGuard.allowed, isFalse);
+    expect(unauthGuard.targetRoute, AppRouter.auth);
+
+    final citizenDash = AppRouter.evaluateGuard(
+      AppRouter.dashboard,
+      isAuthenticated: true,
+      activeRole: UserRole.citizen,
+    );
+    expect(citizenDash.allowed, isFalse);
+    expect(citizenDash.targetRoute, AppRouter.shell);
+
+    final authorityDash = AppRouter.evaluateGuard(
+      AppRouter.dashboard,
+      isAuthenticated: true,
+      activeRole: UserRole.authority,
+    );
+    expect(authorityDash.allowed, isTrue);
+
+    AppRouter.registerFeatureRoute('/custom-module', (_, _) => const SizedBox.shrink());
+    final customRoute = AppRouter.generateRoute(const RouteSettings(name: '/custom-module'));
+    expect(customRoute, isA<PageRouteBuilder<void>>());
+
+    // 5. Granular ValueListenable slices & responsive device size classes
+    UserRole? observedRole;
+    AppStateService.instance.roleListenable.addListener(() {
+      observedRole = AppStateService.instance.roleListenable.value;
+    });
+    await AppStateService.instance.setRole(UserRole.authority);
+    expect(observedRole, UserRole.authority);
+    await AppStateService.instance.setRole(UserRole.citizen);
+
+    expect(ResponsiveContent.sizeClassForWidth(360), DeviceSizeClass.compact);
+    expect(ResponsiveContent.sizeClassForWidth(720), DeviceSizeClass.medium);
+    expect(ResponsiveContent.sizeClassForWidth(1024), DeviceSizeClass.expanded);
+  });
+
+  testWidgets('AlertsScreen loads cleanly via RepositoryRegistry DI override without MockData coupling', (tester) async {
+    addTearDown(RepositoryRegistry.reset);
+    RepositoryRegistry.configureForTest(
+      alerts: _FakeAlertRepository(),
+    );
+
+    await tester.pumpWidget(_wrap(child: const AlertsScreen(), textScale: 1.0));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Injected Test Alert'), findsOneWidget);
+    expect(find.text('Karicode, Kollam • Test Feed'), findsOneWidget);
+  });
+}
+
+class _FakeAlertRepository implements AlertRepository {
+  @override
+  Future<ApiResult<PagedResult<AlertNotice>>> fetchAlerts(
+    PageRequest request, {
+    AlertSeverity? severity,
+  }) async {
+    return ApiSuccess(
+      PagedResult<AlertNotice>(
+        items: const [
+          AlertNotice(
+            id: 'test_alert_1',
+            title: 'Injected Test Alert',
+            area: 'Karicode, Kollam',
+            description: 'Simulated DI alert from mock AlertRepository.',
+            severity: AlertSeverity.high,
+            timestamp: 'Just now',
+            source: 'Test Feed',
+          ),
+        ],
+        totalCount: 1,
+        hasMore: false,
+      ),
+    );
+  }
 }

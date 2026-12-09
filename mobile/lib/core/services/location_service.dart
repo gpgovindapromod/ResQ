@@ -1,42 +1,95 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
-/// Shared location service that activates permissions/GPS on app startup and resolves locality offline.
+typedef PlacemarkLookup = Future<List<Placemark>> Function(double latitude, double longitude);
+
+/// Shared location service that dynamically acquires live device GPS
+/// coordinates and reverse-geocodes place names without hardcoded town lists.
 class LocationService extends ChangeNotifier {
   LocationService._();
   static final LocationService instance = LocationService._();
 
-  static const List<(String name, LatLng center)> _offlineKollamHubs = [
-    ('Thevally, Kollam', LatLng(8.8968, 76.6015)),
-    ('Chinnakada, Kollam', LatLng(8.8879, 76.5964)),
-    ('Kadappakada, Kollam', LatLng(8.8960, 76.6250)),
-    ('Ashtamudi Basin, Kollam', LatLng(8.9020, 76.6080)),
-    ('Kottarakkara, Kollam', LatLng(9.0056, 76.7831)),
-    ('Paravur, Kollam', LatLng(8.8124, 76.6669)),
-    ('Karunagappally, Kollam', LatLng(9.0597, 76.5356)),
-  ];
-
-  /// Resolves a Kollam/Kerala locality label offline using geodesic distance.
-  static String resolveOfflineLocality(LatLng pos) {
-    const dist = Distance();
-    String? bestName;
-    double bestMeters = double.infinity;
-    for (final (name, hub) in _offlineKollamHubs) {
-      final meters = dist.as(LengthUnit.Meter, pos, hub);
-      if (meters < bestMeters) {
-        bestMeters = meters;
-        bestName = name;
-      }
-    }
-    if (bestName != null && bestMeters <= 20000) {
-      return bestName;
-    }
-    return 'Kerala (${pos.latitude.toStringAsFixed(2)}, ${pos.longitude.toStringAsFixed(2)})';
+  /// Formats any coordinate pair as `8.9164° N, 76.6326° E`.
+  static String formatCoordinates(LatLng pos) {
+    final latDir = pos.latitude >= 0 ? 'N' : 'S';
+    final lngDir = pos.longitude >= 0 ? 'E' : 'W';
+    return '${pos.latitude.abs().toStringAsFixed(4)}° $latDir, '
+        '${pos.longitude.abs().toStringAsFixed(4)}° $lngDir';
   }
 
-  LatLng currentLatLng = const LatLng(8.8932, 76.6141); // Kollam fallback
-  String locationName = 'Kollam, Kerala';
+  /// Extracts a concise human-readable locality from a device [Placemark],
+  /// falling back to formatted coordinates when fields are absent.
+  static String formatPlacemark(Placemark place, LatLng fallbackPos) {
+    final candidates = <String?>[
+      place.subLocality,
+      place.locality,
+      place.subAdministrativeArea,
+      place.administrativeArea,
+    ];
+    final parts = <String>[];
+    for (final raw in candidates) {
+      final trimmed = raw?.trim() ?? '';
+      if (trimmed.isEmpty) continue;
+      final alreadyIncluded = parts.any(
+        (existing) => existing.toLowerCase() == trimmed.toLowerCase(),
+      );
+      if (!alreadyIncluded) {
+        parts.add(trimmed);
+      }
+      if (parts.length >= 2) break;
+    }
+    return parts.isEmpty ? formatCoordinates(fallbackPos) : parts.join(', ');
+  }
+
+  /// Dynamically resolves a place name via platform reverse geocoding and
+  /// cleanly falls back to live coordinates when offline or unavailable.
+  static Future<String> resolveLocalityName(
+    LatLng pos, {
+    PlacemarkLookup? lookup,
+  }) async {
+    try {
+      final resolver = lookup ??
+          ((double lat, double lng) =>
+              Geocoding().placemarkFromCoordinates(lat, lng));
+      final placemarks = await resolver(pos.latitude, pos.longitude)
+          .timeout(const Duration(seconds: 4));
+      if (placemarks.isNotEmpty) {
+        return formatPlacemark(placemarks.first, pos);
+      }
+    } catch (_) {
+      // Offline or unavailable platform geocoder -> return live GPS coordinates.
+    }
+    return formatCoordinates(pos);
+  }
+
+  /// Resolves a free-text place query to coordinates via platform geocoding
+  /// when network/geocoder is available, returning null cleanly offline.
+  static Future<LatLng?> searchAddress(
+    String query, {
+    Future<List<Location>> Function(String address)? lookup,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return null;
+    try {
+      final resolver =
+          lookup ?? ((String addr) => Geocoding().locationFromAddress(addr));
+      final matches = await resolver(trimmed).timeout(const Duration(seconds: 4));
+      if (matches.isNotEmpty) {
+        return LatLng(matches.first.latitude, matches.first.longitude);
+      }
+    } catch (_) {
+      // Offline or unavailable platform geocoder -> caller keeps local matches.
+    }
+    return null;
+  }
+
+  LatLng currentLatLng = const LatLng(8.8932, 76.6141);
+  String locationName = 'Waiting for GPS...';
+  double? accuracyMeters;
+  bool hasLiveFix = false;
   bool isLoading = false;
   bool permissionGranted = false;
   bool serviceEnabled = true;
@@ -76,6 +129,9 @@ class LocationService extends ChangeNotifier {
   void resetPromptStateForTest() {
     _hasPromptedSettings = false;
     _hasPromptedPermission = false;
+    hasLiveFix = false;
+    accuracyMeters = null;
+    locationName = 'Waiting for GPS...';
   }
 
   Future<void> _performInit({
@@ -89,12 +145,13 @@ class LocationService extends ChangeNotifier {
     try {
       serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
-        if ((forcePrompt || (promptSettingsIfDisabled && !_hasPromptedSettings))) {
+        if (forcePrompt || (promptSettingsIfDisabled && !_hasPromptedSettings)) {
           _hasPromptedSettings = true;
           await Geolocator.openLocationSettings();
           serviceEnabled = await Geolocator.isLocationServiceEnabled();
         }
         if (!serviceEnabled) {
+          if (!hasLiveFix) locationName = 'GPS Off';
           isLoading = false;
           notifyListeners();
           return;
@@ -112,19 +169,49 @@ class LocationService extends ChangeNotifier {
           permission == LocationPermission.whileInUse || permission == LocationPermission.always;
 
       if (!permissionGranted) {
+        if (!hasLiveFix) locationName = 'Location Permission Needed';
         isLoading = false;
         notifyListeners();
         return;
       }
 
-      final pos = await Geolocator.getCurrentPosition();
-      currentLatLng = LatLng(pos.latitude, pos.longitude);
-      locationName = resolveOfflineLocality(currentLatLng);
+      Position? pos;
+      try {
+        pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.best,
+            timeLimit: Duration(seconds: 12),
+          ),
+        );
+      } catch (_) {
+        pos = await Geolocator.getLastKnownPosition();
+      }
+
+      if (pos != null) {
+        currentLatLng = LatLng(pos.latitude, pos.longitude);
+        accuracyMeters = pos.accuracy;
+        hasLiveFix = true;
+        locationName = await resolveLocalityName(currentLatLng);
+      }
     } catch (_) {
-      // Keep safe Kollam fallback when GPS is unavailable offline.
+      if (!hasLiveFix) {
+        locationName = 'GPS Unavailable';
+      }
     } finally {
       isLoading = false;
       notifyListeners();
     }
+  }
+
+  @visibleForTesting
+  void setTestLocation({
+    required bool hasFix,
+    LatLng? coordinates,
+    String? name,
+  }) {
+    hasLiveFix = hasFix;
+    if (coordinates != null) currentLatLng = coordinates;
+    if (name != null) locationName = name;
+    notifyListeners();
   }
 }

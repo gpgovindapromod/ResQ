@@ -89,45 +89,10 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   void _showRolePickerSheet() {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(AppTokens.s16, 0, AppTokens.s16, AppTokens.s24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(ctx.tr('Select Your Role'), style: theme.textTheme.titleLarge),
-              const SizedBox(height: AppTokens.s4),
-              Text(ctx.tr('Tailors your dashboard and relief tools.'), style: theme.textTheme.bodySmall),
-              const SizedBox(height: AppTokens.s12),
-              ...UserRole.values.map((role) {
-                final selected = AppStateService.instance.role == role;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: AppTokens.s8),
-                  child: ListTile(
-                    minTileHeight: AppTokens.minTouchTarget,
-                    shape: AppTokens.shapeSm,
-                    tileColor: selected ? cs.primaryContainer : cs.surfaceContainerLow,
-                    leading: Icon(role.icon, color: selected ? cs.onPrimaryContainer : cs.primary),
-                    title: Text(ctx.tr(role.label), style: theme.textTheme.titleSmall),
-                    subtitle: Text(ctx.tr(role.summary), style: theme.textTheme.bodySmall),
-                    trailing: selected ? Icon(Icons.check_circle_rounded, color: cs.primary) : null,
-                    onTap: () {
-                      AppStateService.instance.setRole(role);
-                      Navigator.pop(ctx);
-                    },
-                  ),
-                );
-              }),
-            ],
-          ),
-        ),
-      ),
+    showResqRolePickerSheet(
+      context,
+      title: 'Select Your Role',
+      subtitle: 'Tailors your dashboard and relief tools.',
     );
   }
 

@@ -3,20 +3,41 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/localization/app_localizations.dart';
 import 'core/routes/app_router.dart';
 import 'core/services/app_state_service.dart';
+import 'core/services/auth_service.dart';
 import 'core/services/language_service.dart';
+import 'core/services/location_service.dart';
 import 'core/services/theme_service.dart';
 import 'core/theme/app_theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await ThemeService.instance.init();
-  await LanguageService.instance.init();
-  await AppStateService.instance.init();
-  runApp(const MyApp());
+  // Cap decoded raster cache on budget devices to prevent OOM & GC pauses.
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 64 * 1024 * 1024;
+
+  // Hydrate persistent state and auth/onboarding flags concurrently before frame 1.
+  await Future.wait([
+    ThemeService.instance.init(),
+    LanguageService.instance.init(),
+    AppStateService.instance.init(),
+  ]);
+  final authChecks = await Future.wait([
+    AuthService.isLoggedIn(),
+    AuthService.isOnboardingDone(),
+  ]);
+  final loggedIn = authChecks[0];
+  final onboarded = authChecks[1];
+  final initialRoute = loggedIn
+      ? AppRouter.shell
+      : (onboarded ? AppRouter.auth : AppRouter.onboarding);
+  LocationService.instance.initOnAppStart(promptSettingsIfDisabled: true);
+
+  runApp(MyApp(initialRoute: initialRoute));
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final String initialRoute;
+
+  const MyApp({super.key, this.initialRoute = AppRouter.onboarding});
 
   @override
   Widget build(BuildContext context) {
@@ -36,8 +57,6 @@ class MyApp extends StatelessWidget {
               supportedLocales: const [
                 Locale('en'),
                 Locale('ml'),
-                Locale('hi'),
-                Locale('ta'),
               ],
               localizationsDelegates: const [
                 AppLocalizations.delegate,
@@ -45,7 +64,7 @@ class MyApp extends StatelessWidget {
                 GlobalWidgetsLocalizations.delegate,
                 GlobalCupertinoLocalizations.delegate,
               ],
-              initialRoute: AppRouter.splash,
+              initialRoute: initialRoute,
               onGenerateRoute: AppRouter.generateRoute,
             );
           },

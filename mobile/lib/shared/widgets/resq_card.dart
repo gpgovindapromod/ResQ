@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../core/localization/app_localizations.dart';
+import '../../core/models/app_models.dart';
+import '../../core/services/app_state_service.dart';
 import '../../core/theme/app_theme.dart';
 
 /// Elevated crisp card used consistently across ResQ screens with soft shadow and hairline border.
@@ -131,6 +134,10 @@ class CapacityBar extends StatelessWidget {
   }
 }
 
+/// Window breakpoint categories supporting small phones, large phones,
+/// tablets/foldables, desktop, and web layouts.
+enum DeviceSizeClass { compact, medium, expanded }
+
 /// Responsive centered container clamping content width on tablets while filling phones.
 class ResponsiveContent extends StatelessWidget {
   final Widget child;
@@ -141,6 +148,12 @@ class ResponsiveContent extends StatelessWidget {
     required this.child,
     this.maxWidth = AppTokens.maxContentWidth,
   });
+
+  static DeviceSizeClass sizeClassForWidth(double width) {
+    if (width >= AppTokens.railBreakpoint) return DeviceSizeClass.expanded;
+    if (width >= AppTokens.tabletBreakpoint) return DeviceSizeClass.medium;
+    return DeviceSizeClass.compact;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -154,26 +167,75 @@ class ResponsiveContent extends StatelessWidget {
   }
 }
 
+/// Adaptive layout builder providing screen size class, orientation, and
+/// available constraints without relying on fixed device dimensions.
+class ResponsiveLayoutBuilder extends StatelessWidget {
+  final Widget Function(
+    BuildContext context,
+    DeviceSizeClass sizeClass,
+    BoxConstraints constraints,
+  ) builder;
+
+  const ResponsiveLayoutBuilder({super.key, required this.builder});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => builder(
+        context,
+        ResponsiveContent.sizeClassForWidth(constraints.maxWidth),
+        constraints,
+      ),
+    );
+  }
+}
+
 /// Accessible >=48dp M3 search input matching ResQ theme tokens.
 class ResqSearchField extends StatelessWidget {
   final String hintText;
   final ValueChanged<String> onChanged;
+  final TextEditingController? controller;
+  final ValueChanged<String>? onSubmitted;
+  final VoidCallback? onClear;
 
   const ResqSearchField({
     super.key,
     required this.hintText,
     required this.onChanged,
+    this.controller,
+    this.onSubmitted,
+    this.onClear,
   });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final activeController = controller;
     return TextField(
+      controller: activeController,
       onChanged: onChanged,
+      onSubmitted: onSubmitted,
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
         hintText: hintText,
         prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: activeController == null
+            ? null
+            : ValueListenableBuilder<TextEditingValue>(
+                valueListenable: activeController,
+                builder: (context, value, child) {
+                  if (value.text.isEmpty) return const SizedBox.shrink();
+                  return IconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () {
+                      activeController.clear();
+                      onChanged('');
+                      onClear?.call();
+                    },
+                  );
+                },
+              ),
         filled: true,
         fillColor: cs.surfaceContainerLow,
         border: OutlineInputBorder(
@@ -254,4 +316,75 @@ class ResqTrailingArrow extends StatelessWidget {
       child: Icon(Icons.arrow_forward_rounded, size: 18, color: color),
     );
   }
+}
+
+/// Opens a scroll-safe, safe-area-aware Material 3 modal bottom sheet that prevents
+/// RenderFlex overflows across compact viewports, large font scales, and soft keyboards.
+Future<T?> showResqModalSheet<T>({
+  required BuildContext context,
+  required Widget Function(BuildContext sheetContext) builder,
+  bool includeKeyboardInsets = false,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          AppTokens.s16,
+          0,
+          AppTokens.s16,
+          includeKeyboardInsets
+              ? MediaQuery.viewInsetsOf(ctx).bottom + AppTokens.s24
+              : AppTokens.s24,
+        ),
+        child: builder(ctx),
+      ),
+    ),
+  );
+}
+
+/// Shared role selection modal sheet used across Auth and Profile screens.
+Future<void> showResqRolePickerSheet(
+  BuildContext context, {
+  required String title,
+  String? subtitle,
+}) {
+  final theme = Theme.of(context);
+  final cs = theme.colorScheme;
+  return showResqModalSheet<void>(
+    context: context,
+    builder: (ctx) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(ctx.tr(title), style: theme.textTheme.titleLarge),
+        if (subtitle != null) ...[
+          const SizedBox(height: AppTokens.s4),
+          Text(ctx.tr(subtitle), style: theme.textTheme.bodySmall),
+        ],
+        const SizedBox(height: AppTokens.s12),
+        ...UserRole.values.map((role) {
+          final selected = AppStateService.instance.role == role;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: AppTokens.s8),
+            child: ListTile(
+              minTileHeight: AppTokens.minTouchTarget,
+              shape: AppTokens.shapeSm,
+              tileColor: selected ? cs.primaryContainer : cs.surfaceContainerLow,
+              leading: Icon(role.icon, color: selected ? cs.onPrimaryContainer : cs.primary),
+              title: Text(ctx.tr(role.label), style: theme.textTheme.titleSmall),
+              subtitle: Text(ctx.tr(role.summary), style: theme.textTheme.bodySmall),
+              trailing: selected ? Icon(Icons.check_circle_rounded, color: cs.primary) : null,
+              onTap: () {
+                AppStateService.instance.setRole(role);
+                Navigator.pop(ctx);
+              },
+            ),
+          );
+        }),
+      ],
+    ),
+  );
 }

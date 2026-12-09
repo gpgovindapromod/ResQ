@@ -75,41 +75,53 @@ class _HomeScreenState extends State<HomeScreen> {
           appBar: UniversalHeader(
             showBackButton: false,
             onOpenAlerts: () => _push(const AlertsScreen()),
-            titleWidget: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: c.headerActionBg,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: c.headerActionBorder),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(Icons.location_on_rounded, color: c.onHeader, size: 20),
-                ),
-                const SizedBox(width: AppTokens.s12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        location.isLoading
-                            ? '${loc.translate('current_location')} • ${loc.translate('locating')}'
-                            : loc.translate('current_location'),
-                        style: theme.textTheme.labelSmall?.copyWith(color: c.onHeaderMuted),
-                        overflow: TextOverflow.ellipsis,
+            titleWidget: InkWell(
+              borderRadius: AppTokens.borderRadiusSm,
+              onTap: () => LocationService.instance.initOnAppStart(
+                promptSettingsIfDisabled: true,
+                forcePrompt: true,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: AppTokens.minTouchTarget),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: c.headerActionBg,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: c.headerActionBorder),
                       ),
-                      Text(
-                        context.tr(location.locationName),
-                        style: theme.textTheme.titleSmall?.copyWith(color: c.onHeader, fontWeight: FontWeight.w700),
-                        overflow: TextOverflow.ellipsis,
+                      alignment: Alignment.center,
+                      child: Icon(Icons.location_on_rounded, color: c.onHeader, size: 20),
+                    ),
+                    const SizedBox(width: AppTokens.s12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            location.isLoading
+                                ? '${loc.translate('current_location')} • ${loc.translate('locating')}'
+                                : location.hasLiveFix && location.accuracyMeters != null
+                                    ? '${loc.translate('current_location')} • ±${location.accuracyMeters!.round()} m'
+                                    : loc.translate('current_location'),
+                            style: theme.textTheme.labelSmall?.copyWith(color: c.onHeaderMuted),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            context.tr(location.locationName),
+                            style: theme.textTheme.titleSmall?.copyWith(color: c.onHeader, fontWeight: FontWeight.w700),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
           body: SafeArea(

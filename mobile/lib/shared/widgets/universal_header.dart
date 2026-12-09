@@ -5,6 +5,7 @@ import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
 import '../../core/theme/app_theme.dart';
 import 'language_dialog.dart';
+import 'resq_card.dart';
 import 'status_badges.dart';
 
 /// Distinct brand-teal header with circular translucent action buttons and a curved transition into the body sheet.
@@ -33,13 +34,9 @@ class UniversalHeader extends StatelessWidget implements PreferredSizeWidget {
     final theme = Theme.of(context);
     final loc = AppLocalizations.of(context);
 
-    showModalBottomSheet<void>(
+    showResqModalSheet<void>(
       context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(AppTokens.s16, 0, AppTokens.s16, AppTokens.s24),
-          child: Column(
+      builder: (ctx) => Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -96,10 +93,8 @@ class UniversalHeader extends StatelessWidget implements PreferredSizeWidget {
                 ),
               );
             }),
-            ],
-          ),
+          ],
         ),
-      ),
     );
   }
 

@@ -17,9 +17,6 @@ class AppLocalizations {
 
   bool get isMalayalam => locale.languageCode == 'ml';
 
-  /// No-op retained for callers/tests that previously awaited `load()`; all strings live in Dart.
-  Future<void> load() => SynchronousFuture<void>(null);
-
   /// Translates legacy snake_case [key] strings cleanly without reading external JSON files.
   String translate(String key) {
     final enText = _enKeys[key];
@@ -40,142 +37,187 @@ class AppLocalizations {
     return _translateByTerms(text);
   }
 
+  static final RegExp _reOpenCamps = RegExp(r'^(\d+)\s+open relief camps near Kollam$');
+  static final RegExp _reModules = RegExp(r'^(\d+)\s+Modules$');
+  static final RegExp _reActions = RegExp(r'^(\d+)\s+Actions$');
+  static final RegExp _reStepOf = RegExp(r'^Step\s+(\d+)\s+of\s+(\d+)$');
+  static final RegExp _reContinueAs = RegExp(r'^Continue as\s+(.+)$');
+  static final RegExp _reActiveRole = RegExp(r'^Active Role:\s+(.+)$');
+  static final RegExp _reCmdHub = RegExp(r'^(.+)\s+Command Hub$');
+  static final RegExp _reOfflineData = RegExp(r'^Offline • Data from\s+(.+)$');
+  static final RegExp _reUpdatedAt = RegExp(r'^Updated\s+(.+)$');
+  static final RegExp _reOfflineSaved = RegExp(r'^Offline mode • (\d+) report\(s\) saved offline$');
+  static final RegExp _reReadySync = RegExp(r'^(\d+) offline report\(s\) ready to sync$');
+  static final RegExp _rePriorityIncidents = RegExp(r'^(\d+) priority incidents awaiting action$');
+  static final RegExp _reFieldTasks = RegExp(r'^(\d+) field tasks • (.+)$');
+  static final RegExp _reFloodAdvisories = RegExp(r'^(\d+) flood & road advisories$');
+  static final RegExp _reKeralaCampaigns = RegExp(r'^(\d+) Kerala campaigns with audit logs$');
+  static final RegExp _reActiveCamps = RegExp(r'^(\d+) active incidents • (\d+) camps managed$');
+  static final RegExp _reNextTask = RegExp(r'^Next task:\s+(.+?)\s+\((.+)\)$');
+  static final RegExp _reArriveAt = RegExp(r'^Arrive at\s+(.+)$');
+  static final RegExp _reDialing = RegExp(r'^Dialing\s+(.+?)\s+\((.+)\)\.\.\.$');
+  static final RegExp _reMinMatch = RegExp(r'^(\d+)\s+min$');
+  static final RegExp _reKmMatch = RegExp(r'^([\d.]+)\s+km$');
+  static final RegExp _reRaisedOf = RegExp(r'^(.+?)\s+raised of\s+(.+)$');
+  static final RegExp _reDonorsCount = RegExp(r'^(\d+)\s+donors$');
+  static final RegExp _rePledgeBtn = RegExp(r'^Pledge\s+(.+?)\s+\(Mock\)$');
+  static final RegExp _reMockPledge = RegExp(r'^Mock pledge\s+(.+?)\s+recorded for\s+(.+)$');
+  static final RegExp _reTaskAccepted = RegExp(r'^Task accepted:\s+(.+)$');
+  static final RegExp _reDispatchedTo = RegExp(r'^Dispatched team to\s+(.+)$');
+  static final RegExp _reAssignedTo = RegExp(r'^Assigned to:\s+(.+)$');
+  static final RegExp _reAssignedLabel = RegExp(r'^Assigned:\s+(.+)$');
+  static final RegExp _reOrganiser = RegExp(r'^Organiser:\s+(.+)$');
+  static final RegExp _reLastAudited = RegExp(r'^Last audited:\s+(.+)$');
+  static final RegExp _reLastAudit = RegExp(r'^Last audit:\s+(.+)$');
+  static final RegExp _reNearLocality = RegExp(r'^Near\s+(.+?)\s+\(([\d.]+)\s+km\),\s*Kollam$');
+  static final RegExp _rePriorityLabel = RegExp(r'^(\d+)\s+Priority$');
+
+  static final List<(RegExp, String)> _compiledFallbackRules = _fallbackTerms.entries
+      .map((e) => (RegExp('\\b${RegExp.escape(e.key)}\\b', caseSensitive: false), e.value))
+      .toList(growable: false);
+
   static String? _translateDynamicPattern(String text) {
     final trimmed = text.trim();
 
-    final openCamps = RegExp(r'^(\d+)\s+open relief camps near Kollam$').firstMatch(trimmed);
+    final openCamps = _reOpenCamps.firstMatch(trimmed);
     if (openCamps != null) {
       return 'കൊല്ലത്തിന് സമീപം ${openCamps.group(1)} തുറന്ന ദുരിതാശ്വാസ ക്യാമ്പുകൾ';
     }
 
-    final modules = RegExp(r'^(\d+)\s+Modules$').firstMatch(trimmed);
+    final modules = _reModules.firstMatch(trimmed);
     if (modules != null) return '${modules.group(1)} സേവനങ്ങൾ';
 
-    final actions = RegExp(r'^(\d+)\s+Actions$').firstMatch(trimmed);
+    final actions = _reActions.firstMatch(trimmed);
     if (actions != null) return '${actions.group(1)} നടപടികൾ';
 
-    final stepOf = RegExp(r'^Step\s+(\d+)\s+of\s+(\d+)$').firstMatch(trimmed);
+    final stepOf = _reStepOf.firstMatch(trimmed);
     if (stepOf != null) return 'ഘട്ടം ${stepOf.group(1)} / ${stepOf.group(2)}';
 
-    final continueAs = RegExp(r'^Continue as\s+(.+)$').firstMatch(trimmed);
+    final continueAs = _reContinueAs.firstMatch(trimmed);
     if (continueAs != null) {
       final roleName = _mlPhrases[continueAs.group(1)!] ?? continueAs.group(1)!;
       return '$roleName ആയി തുടരുക';
     }
 
-    final activeRole = RegExp(r'^Active Role:\s+(.+)$').firstMatch(trimmed);
+    final activeRole = _reActiveRole.firstMatch(trimmed);
     if (activeRole != null) {
       final roleName = _mlPhrases[activeRole.group(1)!] ?? activeRole.group(1)!;
       return 'സജീവ റോൾ: $roleName';
     }
 
-    final cmdHub = RegExp(r'^(.+)\s+Command Hub$').firstMatch(trimmed);
+    final cmdHub = _reCmdHub.firstMatch(trimmed);
     if (cmdHub != null) {
       final roleName = _mlPhrases[cmdHub.group(1)!] ?? cmdHub.group(1)!;
       return '$roleName കമാൻഡ് ഹബ്';
     }
 
-    final offlineData = RegExp(r'^Offline • Data from\s+(.+)$').firstMatch(trimmed);
+    final offlineData = _reOfflineData.firstMatch(trimmed);
     if (offlineData != null) {
       return 'ഓഫ്‌ലൈൻ • ${offlineData.group(1)} മുതലുള്ള വിവരം';
     }
 
-    final updatedAt = RegExp(r'^Updated\s+(.+)$').firstMatch(trimmed);
+    final updatedAt = _reUpdatedAt.firstMatch(trimmed);
     if (updatedAt != null) {
       return 'പുതുക്കിയത്: ${updatedAt.group(1)}';
     }
 
-    final offlineSaved = RegExp(r'^Offline mode • (\d+) report\(s\) saved offline$').firstMatch(trimmed);
+    final offlineSaved = _reOfflineSaved.firstMatch(trimmed);
     if (offlineSaved != null) {
       return 'ഓഫ്‌ലൈൻ മോഡ് • ${offlineSaved.group(1)} റിപ്പോർട്ട് സേവ് ചെയ്തു';
     }
 
-    final readySync = RegExp(r'^(\d+) offline report\(s\) ready to sync$').firstMatch(trimmed);
+    final readySync = _reReadySync.firstMatch(trimmed);
     if (readySync != null) {
       return '${readySync.group(1)} ഓഫ്‌ലൈൻ റിപ്പോർട്ട് സിങ്ക് ചെയ്യാൻ തയ്യാർ';
     }
 
-    final priorityIncidents = RegExp(r'^(\d+) priority incidents awaiting action$').firstMatch(trimmed);
+    final priorityIncidents = _rePriorityIncidents.firstMatch(trimmed);
     if (priorityIncidents != null) {
       return 'നടപടി കാത്തിരിക്കുന്ന ${priorityIncidents.group(1)} അടിയന്തര സംഭവങ്ങൾ';
     }
 
-    final fieldTasks = RegExp(r'^(\d+) field tasks • (.+)$').firstMatch(trimmed);
+    final fieldTasks = _reFieldTasks.firstMatch(trimmed);
     if (fieldTasks != null) {
       final status = _mlPhrases[fieldTasks.group(2)!] ?? fieldTasks.group(2)!;
       return '${fieldTasks.group(1)} ഫീൽഡ് ദൗത്യങ്ങൾ • $status';
     }
 
-    final floodAdvisories = RegExp(r'^(\d+) flood & road advisories$').firstMatch(trimmed);
+    final floodAdvisories = _reFloodAdvisories.firstMatch(trimmed);
     if (floodAdvisories != null) {
       return '${floodAdvisories.group(1)} പ്രളയ & റോഡ് മുന്നറിയിപ്പുകൾ';
     }
 
-    final keralaCampaigns = RegExp(r'^(\d+) Kerala campaigns with audit logs$').firstMatch(trimmed);
+    final keralaCampaigns = _reKeralaCampaigns.firstMatch(trimmed);
     if (keralaCampaigns != null) {
       return 'ഓഡിറ്റ് ലോഗുകളുള്ള ${keralaCampaigns.group(1)} കേരള ക്യാമ്പെയ്‌നുകൾ';
     }
 
-    final activeCamps = RegExp(r'^(\d+) active incidents • (\d+) camps managed$').firstMatch(trimmed);
+    final activeCamps = _reActiveCamps.firstMatch(trimmed);
     if (activeCamps != null) {
       return '${activeCamps.group(1)} സജീവ സംഭവങ്ങൾ • ${activeCamps.group(2)} ക്യാമ്പുകൾ';
     }
 
-    final nextTask = RegExp(r'^Next task:\s+(.+?)\s+\((.+)\)$').firstMatch(trimmed);
+    final nextTask = _reNextTask.firstMatch(trimmed);
     if (nextTask != null) {
       return 'അടുത്ത ദൗത്യം: ${nextTask.group(1)} (${nextTask.group(2)})';
     }
 
-    final arriveAt = RegExp(r'^Arrive at\s+(.+)$').firstMatch(trimmed);
+    final arriveAt = _reArriveAt.firstMatch(trimmed);
     if (arriveAt != null) return '${arriveAt.group(1)}-ൽ എത്തുക';
 
-    final dialing = RegExp(r'^Dialing\s+(.+?)\s+\((.+)\)\.\.\.$').firstMatch(trimmed);
+    final dialing = _reDialing.firstMatch(trimmed);
     if (dialing != null) return 'വിളിക്കുന്നു: ${dialing.group(1)} (${dialing.group(2)})...';
 
-    final minMatch = RegExp(r'^(\d+)\s+min$').firstMatch(trimmed);
+    final minMatch = _reMinMatch.firstMatch(trimmed);
     if (minMatch != null) return '${minMatch.group(1)} മിനിറ്റ്';
 
-    final kmMatch = RegExp(r'^([\d.]+)\s+km$').firstMatch(trimmed);
+    final kmMatch = _reKmMatch.firstMatch(trimmed);
     if (kmMatch != null) return '${kmMatch.group(1)} കി.മീ';
 
-    final raisedOf = RegExp(r'^(.+?)\s+raised of\s+(.+)$').firstMatch(trimmed);
+    final raisedOf = _reRaisedOf.firstMatch(trimmed);
     if (raisedOf != null) {
       return '${raisedOf.group(2)} ലക്ഷ്യത്തിൽ ${raisedOf.group(1)} സമാഹരിച്ചു';
     }
 
-    final donorsCount = RegExp(r'^(\d+)\s+donors$').firstMatch(trimmed);
+    final donorsCount = _reDonorsCount.firstMatch(trimmed);
     if (donorsCount != null) return '${donorsCount.group(1)} ദാതാക്കൾ';
 
-    final pledgeBtn = RegExp(r'^Pledge\s+(.+?)\s+\(Mock\)$').firstMatch(trimmed);
+    final pledgeBtn = _rePledgeBtn.firstMatch(trimmed);
     if (pledgeBtn != null) return '${pledgeBtn.group(1)} സംഭാവന ചെയ്യുക (മോക്ക്)';
 
-    final mockPledge = RegExp(r'^Mock pledge\s+(.+?)\s+recorded for\s+(.+)$').firstMatch(trimmed);
+    final mockPledge = _reMockPledge.firstMatch(trimmed);
     if (mockPledge != null) {
       return '${mockPledge.group(2)}-നായി ${mockPledge.group(1)} രേഖപ്പെടുത്തി';
     }
 
-    final taskAccepted = RegExp(r'^Task accepted:\s+(.+)$').firstMatch(trimmed);
+    final taskAccepted = _reTaskAccepted.firstMatch(trimmed);
     if (taskAccepted != null) return 'ദൗത്യം ഏറ്റെടുത്തു: ${taskAccepted.group(1)}';
 
-    final dispatchedTo = RegExp(r'^Dispatched team to\s+(.+)$').firstMatch(trimmed);
+    final dispatchedTo = _reDispatchedTo.firstMatch(trimmed);
     if (dispatchedTo != null) return '${dispatchedTo.group(1)}-ലേക്ക് ടീമിനെ അയച്ചു';
 
-    final assignedTo = RegExp(r'^Assigned to:\s+(.+)$').firstMatch(trimmed);
+    final assignedTo = _reAssignedTo.firstMatch(trimmed);
     if (assignedTo != null) return 'നിയോഗിച്ചത്: ${assignedTo.group(1)}';
 
-    final assignedLabel = RegExp(r'^Assigned:\s+(.+)$').firstMatch(trimmed);
+    final assignedLabel = _reAssignedLabel.firstMatch(trimmed);
     if (assignedLabel != null) return 'ടീം: ${assignedLabel.group(1)}';
 
-    final organiser = RegExp(r'^Organiser:\s+(.+)$').firstMatch(trimmed);
+    final organiser = _reOrganiser.firstMatch(trimmed);
     if (organiser != null) return 'സംഘാടകർ: ${organiser.group(1)}';
 
-    final lastAudited = RegExp(r'^Last audited:\s+(.+)$').firstMatch(trimmed);
+    final lastAudited = _reLastAudited.firstMatch(trimmed);
     if (lastAudited != null) return 'അവസാന ഓഡിറ്റ്: ${lastAudited.group(1)}';
 
-    final lastAudit = RegExp(r'^Last audit:\s+(.+)$').firstMatch(trimmed);
+    final lastAudit = _reLastAudit.firstMatch(trimmed);
     if (lastAudit != null) return 'അവസാന ഓഡിറ്റ്: ${lastAudit.group(1)}';
 
-    final priorityLabel = RegExp(r'^(\d+)\s+Priority$').firstMatch(trimmed);
+    final nearLocality = _reNearLocality.firstMatch(trimmed);
+    if (nearLocality != null) {
+      final place = _mlPhrases['${nearLocality.group(1)!}, Kollam']?.split(',').first ?? nearLocality.group(1)!;
+      return '$place-ന് സമീപം (${nearLocality.group(2)} കി.മീ), കൊല്ലം';
+    }
+
+    final priorityLabel = _rePriorityLabel.firstMatch(trimmed);
     if (priorityLabel != null) return '${priorityLabel.group(1)} അടിയന്തരം';
 
     return null;
@@ -183,11 +225,8 @@ class AppLocalizations {
 
   static String _translateByTerms(String text) {
     var out = text;
-    for (final entry in _fallbackTerms.entries) {
-      out = out.replaceAllMapped(
-        RegExp('\\b${RegExp.escape(entry.key)}\\b', caseSensitive: false),
-        (_) => entry.value,
-      );
+    for (final (pattern, translation) in _compiledFallbackRules) {
+      out = out.replaceAllMapped(pattern, (_) => translation);
     }
     return out;
   }
@@ -606,10 +645,21 @@ class AppLocalizations {
     'Thevally, Kollam': 'തേവള്ളി, കൊല്ലം',
     'Chinnakada, Kollam': 'ചിന്നക്കട, കൊല്ലം',
     'Kadappakada, Kollam': 'കടപ്പാക്കട, കൊല്ലം',
+    'Karicode, Kollam': 'കരിക്കോട്, കൊല്ലം',
+    'Chandanathope, Kollam': 'ചന്ദനത്തോപ്പ്, കൊല്ലം',
+    'Kundara, Kollam': 'കുണ്ടറ, കൊല്ലം',
+    'Anchalummoodu, Kollam': 'അഞ്ചാലുംമൂട്, കൊല്ലം',
     'Ashtamudi Basin, Kollam': 'അഷ്ടമുടി തടം, കൊല്ലം',
-    'Kottarakkara, Kollam': 'കൊട്ടാരക്കര, കൊല്ലം',
+    'Sakthikulangara, Kollam': 'ശക്തികുളങ്ങര, കൊല്ലം',
+    'Chavara, Kollam': 'ചവറ, കൊല്ലം',
+    'Munroe Island, Kollam': 'മൺറോ തുരുത്ത്, കൊല്ലം',
+    'Kottiyam, Kollam': 'കൊട്ടിയം, കൊല്ലം',
+    'Chathannoor, Kollam': 'ചാത്തന്നൂർ, കൊല്ലം',
     'Paravur, Kollam': 'പരവൂർ, കൊല്ലം',
+    'Sasthamkotta, Kollam': 'ശാസ്താംകോട്ട, കൊല്ലം',
     'Karunagappally, Kollam': 'കരുനാഗപ്പള്ളി, കൊല്ലം',
+    'Kottarakkara, Kollam': 'കൊട്ടാരക്കര, കൊല്ലം',
+    'Punalur, Kollam': 'പുനലൂർ, കൊല്ലം',
 
     // Common Actions & Alerts
     'Refresh': 'പുതുക്കുക',
@@ -768,7 +818,7 @@ class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> 
   const _AppLocalizationsDelegate();
 
   @override
-  bool isSupported(Locale locale) => ['en', 'ml', 'hi', 'ta'].contains(locale.languageCode);
+  bool isSupported(Locale locale) => ['en', 'ml'].contains(locale.languageCode);
 
   @override
   Future<AppLocalizations> load(Locale locale) {

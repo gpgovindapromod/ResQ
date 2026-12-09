@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
@@ -19,10 +20,11 @@ class GeoTagService {
   static const List<int> _pngSignature = <int>[137, 80, 78, 71, 13, 10, 26, 10];
   static final Uint32List _crcTable = _buildCrc32Table();
 
-  /// Resolves the best available offline/GPS [PhotoGeoTag] without blocking on
+  /// Resolves the best available dynamic [PhotoGeoTag] without blocking on
   /// modal system prompts.
   static Future<PhotoGeoTag> captureCurrentGeoTag({
     LocationService? locationService,
+    PlacemarkLookup? lookup,
     DateTime? capturedAt,
     bool refreshGps = true,
   }) async {
@@ -42,11 +44,11 @@ class GeoTagService {
           pos = LatLng(last.latitude, last.longitude);
         }
       } catch (_) {
-        // Keep safe Kollam fallback from LocationService when Geolocator fails.
+        // Keep current coordinates when Geolocator fails.
       }
     }
 
-    final resolvedLocality = LocationService.resolveOfflineLocality(pos);
+    final resolvedLocality = await LocationService.resolveLocalityName(pos, lookup: lookup);
     return PhotoGeoTag(
       latitude: pos.latitude,
       longitude: pos.longitude,
@@ -61,11 +63,13 @@ class GeoTagService {
   static Future<({File file, PhotoGeoTag tag})> tagCameraPhoto(
     File sourceFile, {
     LocationService? locationService,
+    PlacemarkLookup? lookup,
     DateTime? capturedAt,
     bool refreshGps = true,
   }) async {
     final tag = await captureCurrentGeoTag(
       locationService: locationService,
+      lookup: lookup,
       capturedAt: capturedAt,
       refreshGps: refreshGps,
     );
@@ -87,29 +91,37 @@ class GeoTagService {
   /// coordinate chunks. Returns `null` if [sourceBytes] cannot be decoded.
   static Future<Uint8List?> stampImageBytes(Uint8List sourceBytes, PhotoGeoTag tag) async {
     if (sourceBytes.isEmpty) return null;
+    ui.ImmutableBuffer? rawBuffer;
+    ui.ImageDescriptor? descriptor;
     ui.Codec? codec;
     ui.Image? decoded;
     ui.Image? stamped;
     try {
-      codec = await ui.instantiateImageCodec(sourceBytes);
+      rawBuffer = await ui.ImmutableBuffer.fromUint8List(sourceBytes);
+      descriptor = await ui.ImageDescriptor.encoded(rawBuffer);
+      final rawW = descriptor.width;
+      final rawH = descriptor.height;
+      if (rawW <= 0 || rawH <= 0) return null;
+
+      // Downscale during native image decode so 12-50MP camera photos never allocate giant bitmaps.
+      final longestRaw = math.max(rawW, rawH);
+      final scale = longestRaw > _maxOutputDimension ? _maxOutputDimension / longestRaw : 1.0;
+      final outW = math.max(1, (rawW * scale).round());
+      final outH = math.max(1, (rawH * scale).round());
+
+      codec = await descriptor.instantiateCodec(
+        targetWidth: scale < 1.0 ? outW : null,
+        targetHeight: scale < 1.0 ? outH : null,
+      );
       final frame = await codec.getNextFrame();
       decoded = frame.image;
-
-      final srcW = decoded.width.toDouble();
-      final srcH = decoded.height.toDouble();
-      if (srcW <= 0 || srcH <= 0) return null;
-
-      final longest = math.max(srcW, srcH);
-      final scale = longest > _maxOutputDimension ? _maxOutputDimension / longest : 1.0;
-      final outW = math.max(1, (srcW * scale).round());
-      final outH = math.max(1, (srcH * scale).round());
 
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
 
       canvas.drawImageRect(
         decoded,
-        Rect.fromLTWH(0, 0, srcW, srcH),
+        Rect.fromLTWH(0, 0, decoded.width.toDouble(), decoded.height.toDouble()),
         Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
         Paint()..filterQuality = FilterQuality.medium,
       );
@@ -124,26 +136,43 @@ class GeoTagService {
       if (byteData == null) return null;
       final pngBytes = byteData.buffer.asUint8List();
 
-      return injectPngTextMetadata(pngBytes, <String, String>{
+      final metadata = <String, String>{
         'Software': 'ResQ Offline GeoTag',
         'ResQ-Latitude': tag.latitude.toStringAsFixed(6),
         'ResQ-Longitude': tag.longitude.toStringAsFixed(6),
         'ResQ-Locality': tag.locality,
         'ResQ-Timestamp': tag.capturedAt.toIso8601String(),
         'ResQ-GPS-Verified': tag.isGpsVerified ? 'true' : 'false',
-      });
+      };
+
+      // Offload CRC32 + chunk rewrite to a background isolate for large photos.
+      if (pngBytes.length > 100 * 1024) {
+        return await compute(
+          _injectMetadataInIsolate,
+          (pngBytes: pngBytes, metadata: metadata),
+        );
+      }
+      return injectPngTextMetadata(pngBytes, metadata);
     } catch (_) {
       return null;
     } finally {
       stamped?.dispose();
       decoded?.dispose();
       codec?.dispose();
+      descriptor?.dispose();
+      rawBuffer?.dispose();
     }
+  }
+
+  static Uint8List _injectMetadataInIsolate(
+    ({Uint8List pngBytes, Map<String, String> metadata}) args,
+  ) {
+    return injectPngTextMetadata(args.pngBytes, args.metadata);
   }
 
   static void _drawGeoTagOverlay(Canvas canvas, double width, double height, PhotoGeoTag tag) {
     final style = GeoTagStampStyle.defaults(gpsVerified: tag.isGpsVerified);
-    final referenceScale = (math.min(width, height) / 480.0).clamp(0.45, 2.2);
+    final referenceScale = (math.min(width, height) / 340.0).clamp(0.55, 3.0);
 
     canvas.save();
     final logicalW = width / referenceScale;
