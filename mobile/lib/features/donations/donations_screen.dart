@@ -9,7 +9,9 @@ import '../../shared/widgets/status_badges.dart';
 import '../../shared/widgets/universal_header.dart';
 
 class DonationsScreen extends StatelessWidget {
-  const DonationsScreen({super.key});
+  final bool showBackButton;
+
+  const DonationsScreen({super.key, this.showBackButton = true});
 
   String _formatInr(int amount) {
     final lakhs = amount / 100000;
@@ -88,7 +90,10 @@ class DonationsScreen extends StatelessWidget {
       animation: state,
       builder: (context, _) {
         return Scaffold(
-          appBar: const UniversalHeader(title: 'Relief Donations', showBackButton: true),
+          appBar: UniversalHeader(
+            title: 'Relief Donations',
+            showBackButton: showBackButton,
+          ),
           body: SafeArea(
             child: MockStateSwitcher(
               viewState: state.viewState,

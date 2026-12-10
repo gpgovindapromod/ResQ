@@ -11,7 +11,9 @@ import '../../shared/widgets/universal_header.dart';
 import '../report/widgets/photo_upload_card.dart';
 
 class AuthorityDashboardScreen extends StatefulWidget {
-  const AuthorityDashboardScreen({super.key});
+  final bool showBackButton;
+
+  const AuthorityDashboardScreen({super.key, this.showBackButton = true});
 
   @override
   State<AuthorityDashboardScreen> createState() => _AuthorityDashboardScreenState();
@@ -37,7 +39,7 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
         return Scaffold(
           appBar: UniversalHeader(
             title: state.role == UserRole.ngoRelief ? 'NGO Relief Command' : 'Authority Dashboard',
-            showBackButton: true,
+            showBackButton: widget.showBackButton,
           ),
           body: SafeArea(
             child: MockStateSwitcher(

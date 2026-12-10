@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import '../../core/localization/app_localizations.dart';
+import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
 import '../../core/services/location_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../features/dashboard/authority_dashboard_screen.dart';
+import '../../features/donations/donations_screen.dart';
 import '../../features/help/help_hub_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/map/map_screen.dart';
 import '../../features/profile/profile_screen.dart';
 import '../../features/report/report_screen.dart';
+import '../../features/volunteer/volunteer_screen.dart';
 import 'sos_sheet.dart';
 import 'status_badges.dart';
 
@@ -78,6 +82,44 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         );
   }
 
+  Widget _rolePrimaryScreen(UserRole role) {
+    return switch (role) {
+      UserRole.citizen => HelpHubScreen(onOpenMap: () => _selectTab(1)),
+      UserRole.volunteer => const VolunteerScreen(showBackButton: false),
+      UserRole.ngoRelief || UserRole.authority =>
+        const AuthorityDashboardScreen(showBackButton: false),
+      UserRole.donor => const DonationsScreen(showBackButton: false),
+    };
+  }
+
+  ({IconData icon, IconData active, String label}) _roleDestination(
+    UserRole role,
+    AppLocalizations loc,
+  ) {
+    return switch (role) {
+      UserRole.citizen => (
+          icon: Icons.support_rounded,
+          active: Icons.support_rounded,
+          label: loc.translate('help'),
+        ),
+      UserRole.volunteer => (
+          icon: Icons.volunteer_activism_outlined,
+          active: Icons.volunteer_activism_rounded,
+          label: loc.tr('Tasks'),
+        ),
+      UserRole.ngoRelief || UserRole.authority => (
+          icon: Icons.admin_panel_settings_outlined,
+          active: Icons.admin_panel_settings_rounded,
+          label: loc.tr('Command'),
+        ),
+      UserRole.donor => (
+          icon: Icons.favorite_outline_rounded,
+          active: Icons.favorite_rounded,
+          label: loc.tr('Donate'),
+        ),
+    };
+  }
+
   Widget _rootForTab(int index) {
     return switch (index) {
       0 => HomeScreen(
@@ -85,7 +127,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           onOpenReport: _openReportInCurrentTab,
         ),
       1 => MapScreen(onReportHere: _openReportInCurrentTab),
-      2 => HelpHubScreen(onOpenMap: () => _selectTab(1)),
+      2 => ValueListenableBuilder<UserRole>(
+          valueListenable: AppStateService.instance.roleListenable,
+          builder: (_, role, _) => _rolePrimaryScreen(role),
+        ),
       _ => ProfileScreen(onOpenMap: () => _selectTab(1)),
     };
   }
@@ -95,13 +140,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final loc = AppLocalizations.of(context);
     final c = context.resqColors;
     final state = AppStateService.instance;
-
-    final destinations = [
-      (icon: Icons.home_outlined, active: Icons.home_rounded, label: loc.translate('home')),
-      (icon: Icons.map_outlined, active: Icons.map_rounded, label: loc.translate('map')),
-      (icon: Icons.support_rounded, active: Icons.support_rounded, label: loc.translate('help')),
-      (icon: Icons.person_outline_rounded, active: Icons.person_rounded, label: loc.translate('profile')),
-    ];
 
     return PopScope(
       canPop: false,
@@ -133,6 +171,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             animation: state,
             child: rawStack,
             builder: (context, cachedStack) {
+              final destinations = [
+                (icon: Icons.home_outlined, active: Icons.home_rounded, label: loc.translate('home')),
+                (icon: Icons.map_outlined, active: Icons.map_rounded, label: loc.translate('map')),
+                _roleDestination(state.role, loc),
+                (icon: Icons.person_outline_rounded, active: Icons.person_rounded, label: loc.translate('profile')),
+              ];
               final bannerVisible = state.isOffline || state.offlineQueuedCount > 0;
               final tabStack = bannerVisible
                   ? MediaQuery.removePadding(

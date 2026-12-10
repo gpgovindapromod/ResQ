@@ -9,7 +9,9 @@ import '../../shared/widgets/status_badges.dart';
 import '../../shared/widgets/universal_header.dart';
 
 class VolunteerScreen extends StatefulWidget {
-  const VolunteerScreen({super.key});
+  final bool showBackButton;
+
+  const VolunteerScreen({super.key, this.showBackButton = true});
 
   @override
   State<VolunteerScreen> createState() => _VolunteerScreenState();
@@ -35,7 +37,10 @@ class _VolunteerScreenState extends State<VolunteerScreen> {
       animation: state,
       builder: (context, _) {
         return Scaffold(
-          appBar: const UniversalHeader(title: 'Volunteer Hub', showBackButton: true),
+          appBar: UniversalHeader(
+            title: 'Volunteer Hub',
+            showBackButton: widget.showBackButton,
+          ),
           body: SafeArea(
             child: MockStateSwitcher(
               viewState: state.viewState,

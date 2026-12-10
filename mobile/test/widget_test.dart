@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -18,6 +19,7 @@ import 'package:resq/core/routes/app_router.dart';
 import 'package:resq/core/services/app_state_service.dart';
 import 'package:resq/core/services/geo_tag_service.dart';
 import 'package:resq/core/services/location_service.dart';
+import 'package:resq/core/services/supabase_auth_service.dart';
 import 'package:resq/core/services/theme_service.dart';
 import 'package:resq/core/state/async_state.dart';
 import 'package:resq/core/theme/app_theme.dart';
@@ -401,11 +403,11 @@ void main() {
     final searchField = find.byType(TextField);
     expect(searchField, findsOneWidget);
 
-    await tester.enterText(searchField, 'Asramam');
+    await tester.enterText(searchField, 'Kallada');
     await tester.pump();
-    expect(find.text('Asramam Lakefront Ward'), findsOneWidget);
+    expect(find.text('Kallada River Floodplain'), findsOneWidget);
 
-    await tester.tap(find.text('Asramam Lakefront Ward'));
+    await tester.tap(find.text('Kallada River Floodplain'));
     await tester.pumpAndSettle();
     expect(find.text('AI-assisted classification, not an exact prediction'), findsOneWidget);
   });
@@ -973,6 +975,497 @@ void main() {
 
     expect(find.text('Injected Test Alert'), findsOneWidget);
     expect(find.text('Karicode, Kollam • Test Feed'), findsOneWidget);
+  });
+
+  test('SupabaseAuthService handles Email OTP signup, resend, profile sync, and 401 token refresh', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    addTearDown(() {
+      AppConfig.reset();
+      SupabaseAuthService.instance.resetForTest();
+    });
+
+    expect(
+      SupabaseAuthService.normalizeLoginEmail('Govind@Example.com'),
+      'govind@example.com',
+    );
+    expect(
+      SupabaseAuthService.normalizeLoginEmail('98470 12345'),
+      'phone_9847012345@resqapp.org',
+    );
+
+    AppConfig.configureForTest(
+      const AppConfig(
+        flavor: AppFlavor.dev,
+        apiBaseUrl: '',
+        graphQlEndpoint: '',
+        supabaseUrl: 'https://demo.supabase.co',
+        supabaseAnonKey: 'demo-anon-key',
+        networkTimeout: Duration(seconds: 5),
+        features: FeatureFlags(offlineModeFirst: false),
+      ),
+    );
+
+    var patchAttempts = 0;
+    var resendCalled = false;
+    String? lastPatchAuthHeader;
+    SupabaseAuthService.instance.configureForTest(
+      transport: (method, uri, headers, body) async {
+        if (uri.path.endsWith('/auth/v1/signup')) {
+          return SupabaseHttpResponse(
+            statusCode: 200,
+            body: jsonEncode({
+              'user': {'id': 'user-1', 'email': 'govind@example.com'},
+            }),
+          );
+        }
+        if (uri.path.endsWith('/auth/v1/resend')) {
+          resendCalled = true;
+          return const SupabaseHttpResponse(statusCode: 200, body: '{}');
+        }
+        if (uri.path.endsWith('/auth/v1/verify')) {
+          return SupabaseHttpResponse(
+            statusCode: 200,
+            body: jsonEncode({
+              'access_token': 'acc-1',
+              'refresh_token': 'ref-1',
+              'user': {'id': 'user-1', 'email': 'govind@example.com'},
+            }),
+          );
+        }
+        if (uri.path.endsWith('/auth/v1/token') &&
+            uri.queryParameters['grant_type'] == 'password') {
+          return SupabaseHttpResponse(
+            statusCode: 200,
+            body: jsonEncode({
+              'access_token': 'acc-2',
+              'refresh_token': 'ref-2',
+              'user': {'id': 'user-1', 'email': 'govind@example.com'},
+            }),
+          );
+        }
+        if (uri.path.endsWith('/auth/v1/token') &&
+            uri.queryParameters['grant_type'] == 'refresh_token') {
+          return SupabaseHttpResponse(
+            statusCode: 200,
+            body: jsonEncode({
+              'access_token': 'acc-refreshed',
+              'refresh_token': 'ref-3',
+              'user': {'id': 'user-1', 'email': 'govind@example.com'},
+            }),
+          );
+        }
+        if (uri.path.endsWith('/rest/v1/profiles') && method == 'POST') {
+          return SupabaseHttpResponse(
+            statusCode: 201,
+            body: jsonEncode([
+              {
+                'id': 'user-1',
+                'full_name': 'Govind A',
+                'email': 'govind@example.com',
+                'phone': '9847012345',
+                'contact': '9847012345',
+                'area': 'Karicode, Kollam',
+                'emergency_contact': '9447167890',
+                'blood_group': 'O+',
+                'role': 'volunteer',
+                'email_verified': true,
+              }
+            ]),
+          );
+        }
+        if (uri.path.endsWith('/rest/v1/profiles') && method == 'GET') {
+          return SupabaseHttpResponse(
+            statusCode: 200,
+            body: jsonEncode([
+              {
+                'id': 'user-1',
+                'full_name': 'Govind Cloud',
+                'email': 'govind@example.com',
+                'phone': '9847012345',
+                'contact': '9847012345',
+                'area': 'Karicode, Kollam',
+                'emergency_contact': '9447167890',
+                'blood_group': 'A+',
+                'role': 'authority',
+                'email_verified': true,
+              }
+            ]),
+          );
+        }
+        if (uri.path.endsWith('/rest/v1/profiles') && method == 'PATCH') {
+          patchAttempts++;
+          if (patchAttempts == 1) {
+            return const SupabaseHttpResponse(statusCode: 401, body: '{"msg":"JWT expired"}');
+          }
+          lastPatchAuthHeader = headers['Authorization'];
+          return SupabaseHttpResponse(
+            statusCode: 200,
+            body: jsonEncode([
+              {
+                'id': 'user-1',
+                'full_name': 'Govind Updated',
+                'email': 'govind@example.com',
+                'phone': '9847012345',
+                'contact': '9847012345',
+                'area': 'Thevally, Kollam',
+                'emergency_contact': '9447167890',
+                'blood_group': 'AB+',
+                'role': 'authority',
+                'email_verified': true,
+              }
+            ]),
+          );
+        }
+        return const SupabaseHttpResponse(statusCode: 404, body: '{}');
+      },
+    );
+
+    final signUpOutcome = await SupabaseAuthService.instance.signUp(
+      fullName: 'Govind A',
+      email: 'govind@example.com',
+      phone: '9847012345',
+      area: 'Karicode, Kollam',
+      emergencyContact: '9447167890',
+      bloodGroup: 'O+',
+      role: UserRole.volunteer,
+      password: 'password123',
+    );
+    expect(signUpOutcome.requiresEmailConfirmation, isTrue);
+    expect(signUpOutcome.pendingEmail, 'govind@example.com');
+    expect(SupabaseAuthService.instance.hasSession, isFalse);
+
+    await SupabaseAuthService.instance.resendSignupOtp('govind@example.com');
+    expect(resendCalled, isTrue);
+
+    final otpOutcome = await SupabaseAuthService.instance.verifyEmailOtp(
+      email: 'govind@example.com',
+      token: '654321',
+    );
+    expect(otpOutcome.profile?.role, UserRole.volunteer);
+    expect(otpOutcome.profile?.bloodGroup, 'O+');
+    expect(otpOutcome.profile?.emergencyContact, '9447167890');
+    expect(otpOutcome.profile?.emailVerified, isTrue);
+    expect(SupabaseAuthService.instance.hasSession, isTrue);
+
+    final signInOutcome = await SupabaseAuthService.instance.signIn(
+      contact: 'govind@example.com',
+      password: 'password123',
+    );
+    expect(signInOutcome.profile?.fullName, 'Govind Cloud');
+    expect(signInOutcome.profile?.role, UserRole.authority);
+
+    final synced = await SupabaseAuthService.instance.syncProfile(
+      fullName: 'Govind Updated',
+      area: 'Thevally, Kollam',
+      bloodGroup: 'AB+',
+    );
+    expect(synced, isTrue);
+    expect(patchAttempts, 2);
+    expect(lastPatchAuthHeader, 'Bearer acc-refreshed');
+    expect(SupabaseAuthService.instance.cachedProfile?.fullName, 'Govind Updated');
+    expect(SupabaseAuthService.instance.cachedProfile?.bloodGroup, 'AB+');
+  });
+
+  testWidgets('AuthScreen registers full profile and verifies free Email OTP', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    SharedPreferences.setMockInitialValues({});
+    addTearDown(() {
+      AppConfig.reset();
+      SupabaseAuthService.instance.resetForTest();
+      AppStateService.instance.setRole(UserRole.citizen);
+      tester.binding.setSurfaceSize(null);
+    });
+
+    AppConfig.configureForTest(
+      const AppConfig(
+        flavor: AppFlavor.dev,
+        apiBaseUrl: '',
+        graphQlEndpoint: '',
+        supabaseUrl: 'https://demo.supabase.co',
+        supabaseAnonKey: 'demo-anon-key',
+        networkTimeout: Duration(seconds: 5),
+        features: FeatureFlags(offlineModeFirst: false),
+      ),
+    );
+    SupabaseAuthService.instance.configureForTest(
+      transport: (method, uri, headers, body) async {
+        if (uri.path.endsWith('/auth/v1/signup')) {
+          return SupabaseHttpResponse(
+            statusCode: 200,
+            body: jsonEncode({
+              'user': {'id': 'u-99', 'email': 'arya@example.com'},
+            }),
+          );
+        }
+        if (uri.path.endsWith('/auth/v1/verify')) {
+          return SupabaseHttpResponse(
+            statusCode: 200,
+            body: jsonEncode({
+              'access_token': 'acc-otp',
+              'refresh_token': 'ref-otp',
+              'user': {'id': 'u-99', 'email': 'arya@example.com'},
+            }),
+          );
+        }
+        if (uri.path.endsWith('/rest/v1/profiles')) {
+          return SupabaseHttpResponse(
+            statusCode: 201,
+            body: jsonEncode([
+              {
+                'id': 'u-99',
+                'full_name': 'Arya Nair',
+                'email': 'arya@example.com',
+                'phone': '9847098765',
+                'contact': '9847098765',
+                'area': 'Karicode, Kollam',
+                'emergency_contact': '9447011223',
+                'blood_group': 'O+',
+                'role': 'citizen',
+                'email_verified': true,
+              }
+            ]),
+          );
+        }
+        return const SupabaseHttpResponse(statusCode: 404, body: '{}');
+      },
+    );
+
+    await tester.pumpWidget(_wrap(child: const AuthScreen(), textScale: 1.0));
+    await tester.pump();
+
+    await tester.tap(find.text('Sign Up'));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Arya Nair');
+    await tester.enterText(fields.at(1), 'arya@example.com');
+    await tester.enterText(fields.at(2), '9847098765');
+    await tester.enterText(fields.at(3), 'Karicode, Kollam');
+    await tester.enterText(fields.at(4), '9447011223');
+    await tester.enterText(fields.at(5), 'secret123');
+    await tester.enterText(fields.at(6), 'secret123');
+
+    final signUpBtn = find.widgetWithText(FilledButton, 'Sign Up');
+    await tester.ensureVisible(signUpBtn);
+    await tester.tap(signUpBtn);
+    await tester.pumpAndSettle();
+
+    // Free Email OTP modal appears cleanly
+    expect(find.text('Verify Email OTP'), findsOneWidget);
+    expect(
+      find.text('Enter the verification OTP sent to arya@example.com'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email Verification OTP'),
+      '58662521',
+    );
+    await tester.tap(find.text('Verify & Continue'));
+    await tester.pumpAndSettle();
+
+    expect(SupabaseAuthService.instance.hasSession, isTrue);
+    expect(AppStateService.instance.userName, 'Arya Nair');
+    expect(AppStateService.instance.bloodGroup, 'O+');
+    expect(AppStateService.instance.emergencyContact, '9447011223');
+  });
+
+  testWidgets('AuthScreen displays Supabase login error on invalid credentials', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 780));
+    addTearDown(() {
+      AppConfig.reset();
+      SupabaseAuthService.instance.resetForTest();
+      tester.binding.setSurfaceSize(null);
+    });
+
+    AppConfig.configureForTest(
+      const AppConfig(
+        flavor: AppFlavor.dev,
+        apiBaseUrl: '',
+        graphQlEndpoint: '',
+        supabaseUrl: 'https://demo.supabase.co',
+        supabaseAnonKey: 'demo-anon-key',
+        networkTimeout: Duration(seconds: 5),
+        features: FeatureFlags(offlineModeFirst: false),
+      ),
+    );
+    SupabaseAuthService.instance.configureForTest(
+      transport: (_, _, _, _) async => SupabaseHttpResponse(
+        statusCode: 400,
+        body: jsonEncode({'error_description': 'Invalid login credentials'}),
+      ),
+    );
+
+    await tester.pumpWidget(_wrap(child: const AuthScreen(), textScale: 1.0));
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextFormField).at(0), 'govind@example.com');
+    await tester.enterText(find.byType(TextFormField).at(1), 'wrongpass');
+    await tester.ensureVisible(find.text('Sign In'));
+    await tester.tap(find.text('Sign In'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Invalid login credentials'), findsOneWidget);
+  });
+
+  testWidgets('Role selection adapts Sign Up fields, stores role_detail, and tailors AppShell workspace UI', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    SharedPreferences.setMockInitialValues({});
+    addTearDown(() async {
+      AppConfig.reset();
+      SupabaseAuthService.instance.resetForTest();
+      await AppStateService.instance.setRole(UserRole.citizen);
+      tester.binding.setSurfaceSize(null);
+    });
+
+    await AppStateService.instance.setRole(UserRole.volunteer);
+    await tester.pumpWidget(_wrap(child: const AuthScreen(), textScale: 1.0));
+    await tester.pump();
+
+    await tester.tap(find.text('Sign Up'));
+    await tester.pumpAndSettle();
+    expect(find.text('Volunteer Onboarding Details'), findsOneWidget);
+    expect(find.text('Available for immediate dispatch'), findsOneWidget);
+
+    await AppStateService.instance.setRole(UserRole.authority);
+    await tester.pumpAndSettle();
+    expect(find.text('Authority Department / Jurisdiction'), findsOneWidget);
+
+    await AppStateService.instance.setRole(UserRole.volunteer);
+    await tester.pumpWidget(_wrap(child: const AppShell(), textScale: 1.0));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Tasks'), findsOneWidget);
+    expect(find.text('Help'), findsNothing);
+
+    await tester.tap(find.text('Tasks'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Volunteer Hub'), findsOneWidget);
+
+    await AppStateService.instance.setRole(UserRole.authority);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Command'), findsOneWidget);
+
+    await AppStateService.instance.setRole(UserRole.donor);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Donate'), findsOneWidget);
+  });
+
+  testWidgets('ProfileScreen supports avatar upload, full photo options, and general settings sync', (tester) async {
+    final tempDir = Directory.systemTemp.createTempSync('resq_avatar_test_');
+    final png1x1 = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    );
+    final avatarFile = File('${tempDir.path}${Platform.pathSeparator}avatar.png')
+      ..writeAsBytesSync(png1x1, flush: true);
+
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    SharedPreferences.setMockInitialValues({});
+    addTearDown(() async {
+      await AppStateService.instance.removeProfilePicture();
+      await AppStateService.instance.updateGeneralSettings(
+        emergencyAlerts: true,
+        nearbyAlerts: true,
+        shelterUpdates: true,
+        locationSharing: true,
+        offlineDataSync: true,
+      );
+      AppConfig.reset();
+      SupabaseAuthService.instance.resetForTest();
+      await tester.binding.setSurfaceSize(null);
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    });
+
+    var storageUploaded = false;
+    Map<String, dynamic>? lastPatchBody;
+
+    AppConfig.configureForTest(
+      const AppConfig(
+        flavor: AppFlavor.dev,
+        apiBaseUrl: '',
+        graphQlEndpoint: '',
+        supabaseUrl: 'https://demo.supabase.co',
+        supabaseAnonKey: 'demo-anon-key',
+        networkTimeout: Duration(seconds: 5),
+        features: FeatureFlags(offlineModeFirst: false),
+      ),
+    );
+    SupabaseAuthService.instance.configureForTest(
+      session: const SupabaseSession(
+        accessToken: 'acc-prof',
+        refreshToken: 'ref-prof',
+        userId: 'user-prof',
+        email: 'govind@example.com',
+      ),
+      transport: (method, uri, headers, body) async {
+        if (uri.path.contains('/storage/v1/object/avatars/')) {
+          storageUploaded = true;
+          return const SupabaseHttpResponse(statusCode: 200, body: '{"Key":"avatars/user-prof/ok.png"}');
+        }
+        if (uri.path.endsWith('/rest/v1/profiles') && method == 'PATCH') {
+          lastPatchBody = jsonDecode(body!) as Map<String, dynamic>;
+          return SupabaseHttpResponse(
+            statusCode: 200,
+            body: jsonEncode([
+              {
+                'id': 'user-prof',
+                'full_name': lastPatchBody!['full_name'] ?? 'Govind A Promod',
+                'email': 'govind@example.com',
+                'phone': lastPatchBody!['phone'] ?? '9496070442',
+                'contact': lastPatchBody!['contact'] ?? '9496070442',
+                'area': lastPatchBody!['area'] ?? 'Kannamkodu',
+                'emergency_contact': lastPatchBody!['emergency_contact'] ?? '',
+                'blood_group': lastPatchBody!['blood_group'] ?? 'O+',
+                'role': 'citizen',
+                'avatar_url': lastPatchBody!['avatar_url'] ?? AppStateService.instance.avatarUrl,
+                'emergency_alerts': lastPatchBody!['emergency_alerts'] ?? true,
+              }
+            ]),
+          );
+        }
+        return const SupabaseHttpResponse(statusCode: 404, body: '{}');
+      },
+    );
+
+    AppStateService.instance.toggleOffline(false);
+    final uploaded = await AppStateService.instance.updateProfilePicture(avatarFile);
+    expect(uploaded, isTrue);
+    expect(storageUploaded, isTrue);
+    expect(AppStateService.instance.avatarUrl, contains('/storage/v1/object/public/avatars/user-prof/'));
+
+    await tester.pumpWidget(_wrap(child: const ProfileScreen(), textScale: 1.0));
+    await tester.pump();
+
+    expect(find.text('ACCOUNT & PERSONAL DETAILS'), findsOneWidget);
+    expect(find.text('NOTIFICATIONS & PRIVACY'), findsOneWidget);
+
+    // Open avatar picker options sheet
+    await tester.tap(find.bySemanticsLabel('Change profile picture for ${AppStateService.instance.userName}'));
+    await tester.pumpAndSettle();
+    expect(find.text('Profile Photo'), findsOneWidget);
+    expect(find.text('Take Photo (Camera)'), findsOneWidget);
+    expect(find.text('Choose from Gallery'), findsOneWidget);
+    expect(find.text('View Full Photo'), findsOneWidget);
+    expect(find.text('Remove Profile Photo'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    // Toggle a general alert setting & verify Supabase PATCH sync
+    final emergSwitch = find.text('Emergency Disaster Alerts');
+    await tester.ensureVisible(emergSwitch);
+    await tester.tap(emergSwitch);
+    await tester.pumpAndSettle();
+    expect(AppStateService.instance.emergencyAlerts, isFalse);
+    expect(lastPatchBody?['emergency_alerts'], isFalse);
+
+    // Open Developer & Simulation Controls accordion
+    final devTile = find.text('Developer & Simulation Controls');
+    await tester.ensureVisible(devTile);
+    await tester.tap(devTile);
+    await tester.pumpAndSettle();
+    expect(find.text('Simulate Offline Mode'), findsOneWidget);
   });
 }
 

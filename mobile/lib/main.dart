@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/localization/app_localizations.dart';
@@ -6,6 +7,7 @@ import 'core/services/app_state_service.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/language_service.dart';
 import 'core/services/location_service.dart';
+import 'core/services/supabase_auth_service.dart';
 import 'core/services/theme_service.dart';
 import 'core/theme/app_theme.dart';
 
@@ -19,6 +21,7 @@ void main() async {
     ThemeService.instance.init(),
     LanguageService.instance.init(),
     AppStateService.instance.init(),
+    SupabaseAuthService.instance.init(),
   ]);
   final authChecks = await Future.wait([
     AuthService.isLoggedIn(),
@@ -29,6 +32,18 @@ void main() async {
   final initialRoute = loggedIn
       ? AppRouter.shell
       : (onboarded ? AppRouter.auth : AppRouter.onboarding);
+  if (loggedIn &&
+      SupabaseAuthService.instance.isConfigured &&
+      SupabaseAuthService.instance.hasSession &&
+      !AppStateService.instance.isOffline) {
+    unawaited(
+      SupabaseAuthService.instance.fetchProfile().then((profile) {
+        if (profile != null) {
+          AppStateService.instance.applyCloudProfile(profile);
+        }
+      }),
+    );
+  }
   LocationService.instance.initOnAppStart(promptSettingsIfDisabled: true);
 
   runApp(MyApp(initialRoute: initialRoute));

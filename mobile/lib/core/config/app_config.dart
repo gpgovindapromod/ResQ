@@ -30,6 +30,8 @@ class AppConfig {
   final AppFlavor flavor;
   final String apiBaseUrl;
   final String graphQlEndpoint;
+  final String supabaseUrl;
+  final String supabaseAnonKey;
   final Duration networkTimeout;
   final FeatureFlags features;
 
@@ -37,6 +39,8 @@ class AppConfig {
     required this.flavor,
     required this.apiBaseUrl,
     required this.graphQlEndpoint,
+    this.supabaseUrl = '',
+    this.supabaseAnonKey = '',
     required this.networkTimeout,
     required this.features,
   });
@@ -46,11 +50,21 @@ class AppConfig {
   static AppConfig get current => _current;
 
   bool get hasConfiguredBackend => apiBaseUrl.trim().isNotEmpty;
+  bool get hasConfiguredSupabase =>
+      supabaseUrl.trim().isNotEmpty && supabaseAnonKey.trim().isNotEmpty;
 
   factory AppConfig.fromEnvironment() {
     const rawEnv = String.fromEnvironment('APP_ENV', defaultValue: 'dev');
     const apiBase = String.fromEnvironment('API_BASE_URL');
     const gqlPath = String.fromEnvironment('GRAPHQL_ENDPOINT');
+    const sbUrl = String.fromEnvironment(
+      'SUPABASE_URL',
+      defaultValue: 'https://ktjrzkucdxjgkraiqoyz.supabase.co',
+    );
+    const sbAnonKey = String.fromEnvironment(
+      'SUPABASE_ANON_KEY',
+      defaultValue: 'sb_publishable_E0QZtaNMksP1jDQW3Q23og__ycIfDC7',
+    );
     const timeoutMs = int.fromEnvironment('REQUEST_TIMEOUT_MS', defaultValue: 10000);
     const liveTiles = bool.fromEnvironment('ENABLE_LIVE_MAP_TILES', defaultValue: true);
     const analytics = bool.fromEnvironment('ENABLE_ANALYTICS', defaultValue: false);
@@ -67,9 +81,11 @@ class AppConfig {
       flavor: flavor,
       apiBaseUrl: apiBase,
       graphQlEndpoint: gqlPath,
+      supabaseUrl: sbUrl,
+      supabaseAnonKey: sbAnonKey,
       networkTimeout: Duration(milliseconds: timeoutMs.clamp(1000, 60000)),
       features: FeatureFlags(
-        offlineModeFirst: apiBase.isEmpty,
+        offlineModeFirst: apiBase.isEmpty && (sbUrl.isEmpty || sbAnonKey.isEmpty),
         liveMapTileCaching: liveTiles,
         realtimeUpdatesEnabled: realtime,
         pushNotificationsEnabled: push,

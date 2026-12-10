@@ -1,4 +1,5 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import 'supabase_auth_service.dart';
 
 class AuthService {
   static const String _keyIsLoggedIn = 'is_logged_in';
@@ -8,6 +9,12 @@ class AuthService {
   static Future<void> setLoggedIn(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyIsLoggedIn, value);
+  }
+
+  /// Signs out from Supabase Auth (when active) and clears local login state.
+  static Future<void> logout() async {
+    await SupabaseAuthService.instance.signOut();
+    await setLoggedIn(false);
   }
 
   /// Retrieves the current login state.

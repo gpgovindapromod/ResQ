@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data/mock_data.dart';
 import '../models/app_models.dart';
 import 'location_service.dart';
+import 'supabase_auth_service.dart';
 
 /// Central offline-first state for roles, offline mode, cached reports, and relief workflows.
 class AppStateService extends ChangeNotifier {
@@ -15,6 +18,18 @@ class AppStateService extends ChangeNotifier {
   static const String _rolePrefKey = 'selected_user_role';
   static const String _userNameKey = 'offline_user_name';
   static const String _userLocationKey = 'offline_user_location';
+  static const String _userEmailKey = 'offline_user_email';
+  static const String _userPhoneKey = 'offline_user_phone';
+  static const String _emergencyContactKey = 'offline_emergency_contact';
+  static const String _bloodGroupKey = 'offline_blood_group';
+  static const String _roleDetailKey = 'offline_role_detail';
+  static const String _avatarPathKey = 'offline_avatar_path';
+  static const String _avatarUrlKey = 'offline_avatar_url';
+  static const String _locationSharingKey = 'offline_location_sharing';
+  static const String _emergencyAlertsKey = 'offline_emergency_alerts';
+  static const String _nearbyAlertsKey = 'offline_nearby_alerts';
+  static const String _shelterUpdatesKey = 'offline_shelter_updates';
+  static const String _offlineDataSyncKey = 'offline_data_sync_pref';
   static const String _riskLevelKey = 'offline_risk_level';
   static const String _incidentsKey = 'offline_incidents_v1';
   static const String _volunteerAvailKey = 'offline_volunteer_available';
@@ -47,6 +62,19 @@ class AppStateService extends ChangeNotifier {
   // User profile info (synced dynamically with LocationService when GPS is available)
   String userName = 'Govind A Promod';
   String userLocation = 'Waiting for GPS...';
+  String userEmail = '';
+  String userPhone = '+91 98470 12345';
+  String emergencyContact = '+91 94471 67890';
+  String bloodGroup = 'O+';
+  String roleDetail = '';
+  String avatarPath = '';
+  String avatarUrl = '';
+  bool locationSharing = true;
+  bool emergencyAlerts = true;
+  bool nearbyAlerts = true;
+  bool shelterUpdates = true;
+  bool offlineDataSync = true;
+  bool isUploadingAvatar = false;
 
   // Volunteer onboarding state
   bool volunteerAvailable = true;
@@ -185,6 +213,44 @@ class AppStateService extends ChangeNotifier {
       final savedLocation = prefs.getString(_userLocationKey);
       if (savedLocation != null && savedLocation.isNotEmpty) userLocation = savedLocation;
 
+      final savedEmail = prefs.getString(_userEmailKey);
+      if (savedEmail != null && savedEmail.isNotEmpty) userEmail = savedEmail;
+
+      final savedPhone = prefs.getString(_userPhoneKey);
+      if (savedPhone != null && savedPhone.isNotEmpty) userPhone = savedPhone;
+
+      final savedEmergency = prefs.getString(_emergencyContactKey);
+      if (savedEmergency != null && savedEmergency.isNotEmpty) {
+        emergencyContact = savedEmergency;
+      }
+
+      final savedBlood = prefs.getString(_bloodGroupKey);
+      if (savedBlood != null && savedBlood.isNotEmpty) bloodGroup = savedBlood;
+
+      final savedRoleDetail = prefs.getString(_roleDetailKey);
+      if (savedRoleDetail != null) roleDetail = savedRoleDetail;
+
+      final savedAvatarPath = prefs.getString(_avatarPathKey);
+      if (savedAvatarPath != null) avatarPath = savedAvatarPath;
+
+      final savedAvatarUrl = prefs.getString(_avatarUrlKey);
+      if (savedAvatarUrl != null) avatarUrl = savedAvatarUrl;
+
+      final savedLocSharing = prefs.getBool(_locationSharingKey);
+      if (savedLocSharing != null) locationSharing = savedLocSharing;
+
+      final savedEmergAlerts = prefs.getBool(_emergencyAlertsKey);
+      if (savedEmergAlerts != null) emergencyAlerts = savedEmergAlerts;
+
+      final savedNearbyAlerts = prefs.getBool(_nearbyAlertsKey);
+      if (savedNearbyAlerts != null) nearbyAlerts = savedNearbyAlerts;
+
+      final savedShelterUpdates = prefs.getBool(_shelterUpdatesKey);
+      if (savedShelterUpdates != null) shelterUpdates = savedShelterUpdates;
+
+      final savedOfflineSync = prefs.getBool(_offlineDataSyncKey);
+      if (savedOfflineSync != null) offlineDataSync = savedOfflineSync;
+
       final savedRisk = prefs.getString(_riskLevelKey);
       if (savedRisk != null) {
         _riskLevel = RiskLevel.values.firstWhere(
@@ -257,6 +323,9 @@ class AppStateService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_rolePrefKey, newRole.key);
     } catch (_) {}
+    if (!_isOffline) {
+      unawaited(SupabaseAuthService.instance.syncProfile(role: newRole));
+    }
   }
 
   void toggleOffline(bool offline) {
@@ -271,7 +340,17 @@ class AppStateService extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateProfile({required String name, required String location}) {
+  void updateProfile({
+    required String name,
+    required String location,
+    String? email,
+    String? phone,
+    String? emergencyContact,
+    String? bloodGroup,
+    String? roleDetail,
+    bool? volunteerAvailableOverride,
+    Set<String>? volunteerSkillsOverride,
+  }) {
     if (name.trim().isNotEmpty) {
       userName = name.trim();
       _saveString(_userNameKey, userName);
@@ -280,7 +359,208 @@ class AppStateService extends ChangeNotifier {
       userLocation = location.trim();
       _saveString(_userLocationKey, userLocation);
     }
+    if (email != null && email.trim().isNotEmpty) {
+      userEmail = email.trim();
+      _saveString(_userEmailKey, userEmail);
+    }
+    if (phone != null && phone.trim().isNotEmpty) {
+      userPhone = phone.trim();
+      _saveString(_userPhoneKey, userPhone);
+    }
+    if (emergencyContact != null) {
+      this.emergencyContact = emergencyContact.trim();
+      _saveString(_emergencyContactKey, this.emergencyContact);
+    }
+    if (bloodGroup != null && bloodGroup.trim().isNotEmpty) {
+      this.bloodGroup = bloodGroup.trim();
+      _saveString(_bloodGroupKey, this.bloodGroup);
+    }
+    if (roleDetail != null) {
+      this.roleDetail = roleDetail.trim();
+      _saveString(_roleDetailKey, this.roleDetail);
+    }
+    if (volunteerAvailableOverride != null) {
+      volunteerAvailable = volunteerAvailableOverride;
+    }
+    if (volunteerSkillsOverride != null) {
+      volunteerSkills
+        ..clear()
+        ..addAll(volunteerSkillsOverride);
+    }
+    if (volunteerAvailableOverride != null || volunteerSkillsOverride != null) {
+      _persistVolunteer();
+    }
     notifyListeners();
+    if (!_isOffline) {
+      unawaited(
+        SupabaseAuthService.instance.syncProfile(
+          fullName: userName,
+          phone: userPhone,
+          area: userLocation,
+          emergencyContact: this.emergencyContact,
+          bloodGroup: this.bloodGroup,
+          roleDetail: this.roleDetail,
+        ),
+      );
+    }
+  }
+
+  /// Applies a fetched cloud profile from Supabase without echoing back an API write.
+  Future<void> applyCloudProfile(SupabaseUserProfile profile) async {
+    if (profile.fullName.trim().isNotEmpty) {
+      userName = profile.fullName.trim();
+      await _saveString(_userNameKey, userName);
+    }
+    if (profile.area.trim().isNotEmpty) {
+      userLocation = profile.area.trim();
+      await _saveString(_userLocationKey, userLocation);
+    }
+    if (profile.email.trim().isNotEmpty) {
+      userEmail = profile.email.trim();
+      await _saveString(_userEmailKey, userEmail);
+    }
+    if (profile.phone.trim().isNotEmpty) {
+      userPhone = profile.phone.trim();
+      await _saveString(_userPhoneKey, userPhone);
+    }
+    if (profile.emergencyContact.trim().isNotEmpty) {
+      emergencyContact = profile.emergencyContact.trim();
+      await _saveString(_emergencyContactKey, emergencyContact);
+    }
+    if (profile.bloodGroup.trim().isNotEmpty) {
+      bloodGroup = profile.bloodGroup.trim();
+      await _saveString(_bloodGroupKey, bloodGroup);
+    }
+    if (profile.roleDetail.trim().isNotEmpty) {
+      roleDetail = profile.roleDetail.trim();
+      await _saveString(_roleDetailKey, roleDetail);
+    }
+    if (profile.avatarUrl.trim().isNotEmpty) {
+      avatarUrl = profile.avatarUrl.trim();
+      await _saveString(_avatarUrlKey, avatarUrl);
+    }
+    locationSharing = profile.locationSharing;
+    emergencyAlerts = profile.emergencyAlerts;
+    nearbyAlerts = profile.nearbyAlerts;
+    shelterUpdates = profile.shelterUpdates;
+    offlineDataSync = profile.offlineData;
+    _role = profile.role;
+    roleNotifier.value = profile.role;
+    if (profile.role == UserRole.volunteer && roleDetail.trim().isNotEmpty) {
+      final parsedSkills = roleDetail
+          .split(',')
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+      if (parsedSkills.isNotEmpty) {
+        volunteerSkills
+          ..clear()
+          ..addAll(parsedSkills);
+        await _persistVolunteer();
+      }
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_rolePrefKey, profile.role.key);
+      await prefs.setBool(_locationSharingKey, locationSharing);
+      await prefs.setBool(_emergencyAlertsKey, emergencyAlerts);
+      await prefs.setBool(_nearbyAlertsKey, nearbyAlerts);
+      await prefs.setBool(_shelterUpdatesKey, shelterUpdates);
+      await prefs.setBool(_offlineDataSyncKey, offlineDataSync);
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  /// Updates the user's profile picture locally and uploads to Supabase Storage when online.
+  Future<bool> updateProfilePicture(File imageFile) async {
+    avatarPath = imageFile.path;
+    await _saveString(_avatarPathKey, avatarPath);
+    isUploadingAvatar = true;
+    notifyListeners();
+
+    try {
+      final bytes = await imageFile.readAsBytes();
+      final lower = imageFile.path.toLowerCase();
+      final isPng = lower.endsWith('.png');
+      final uploadedUrl = await SupabaseAuthService.instance.uploadAvatarBytes(
+        bytes: bytes,
+        fileExtension: isPng ? 'png' : 'jpg',
+        contentType: isPng ? 'image/png' : 'image/jpeg',
+      );
+      if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
+        avatarUrl = uploadedUrl;
+        await _saveString(_avatarUrlKey, avatarUrl);
+      }
+      isUploadingAvatar = false;
+      notifyListeners();
+      return true;
+    } catch (_) {
+      // Retain local file path cleanly if offline or upload skipped.
+      isUploadingAvatar = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> removeProfilePicture() async {
+    avatarPath = '';
+    avatarUrl = '';
+    await _saveString(_avatarPathKey, '');
+    await _saveString(_avatarUrlKey, '');
+    notifyListeners();
+    if (!_isOffline) {
+      unawaited(SupabaseAuthService.instance.syncProfile(avatarUrl: ''));
+    }
+  }
+
+  Future<void> updateGeneralSettings({
+    bool? locationSharing,
+    bool? emergencyAlerts,
+    bool? nearbyAlerts,
+    bool? shelterUpdates,
+    bool? offlineDataSync,
+    String? preferredLanguage,
+    bool? darkMode,
+  }) async {
+    if (locationSharing != null) this.locationSharing = locationSharing;
+    if (emergencyAlerts != null) this.emergencyAlerts = emergencyAlerts;
+    if (nearbyAlerts != null) this.nearbyAlerts = nearbyAlerts;
+    if (shelterUpdates != null) this.shelterUpdates = shelterUpdates;
+    if (offlineDataSync != null) this.offlineDataSync = offlineDataSync;
+    notifyListeners();
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (locationSharing != null) {
+        await prefs.setBool(_locationSharingKey, locationSharing);
+      }
+      if (emergencyAlerts != null) {
+        await prefs.setBool(_emergencyAlertsKey, emergencyAlerts);
+      }
+      if (nearbyAlerts != null) {
+        await prefs.setBool(_nearbyAlertsKey, nearbyAlerts);
+      }
+      if (shelterUpdates != null) {
+        await prefs.setBool(_shelterUpdatesKey, shelterUpdates);
+      }
+      if (offlineDataSync != null) {
+        await prefs.setBool(_offlineDataSyncKey, offlineDataSync);
+      }
+    } catch (_) {}
+
+    if (!_isOffline) {
+      unawaited(
+        SupabaseAuthService.instance.syncProfile(
+          locationSharing: locationSharing,
+          emergencyAlerts: emergencyAlerts,
+          nearbyAlerts: nearbyAlerts,
+          shelterUpdates: shelterUpdates,
+          offlineData: offlineDataSync,
+          preferredLanguage: preferredLanguage,
+          darkMode: darkMode,
+        ),
+      );
+    }
   }
 
   void setVolunteerAvailability(bool available) {
