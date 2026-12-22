@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/models/app_models.dart';
@@ -172,7 +173,25 @@ class ProfileHeader extends StatelessWidget {
         imageQuality: 82,
       );
       if (picked == null) return;
-      final cloudSynced = await state.updateProfilePicture(File(picked.path));
+      final cropped = await ImageCropper().cropImage(
+        sourcePath: picked.path,
+        aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
+        compressQuality: 85,
+        uiSettings: [
+          AndroidUiSettings(
+            toolbarTitle: loc.tr('Crop Profile Photo'),
+            toolbarColor: const Color(0xFF005C52),
+            toolbarWidgetColor: Colors.white,
+            lockAspectRatio: true,
+          ),
+          IOSUiSettings(
+            title: loc.tr('Crop Profile Photo'),
+            aspectRatioLockEnabled: true,
+          ),
+        ],
+      );
+      if (cropped == null) return;
+      final cloudSynced = await state.updateProfilePicture(File(cropped.path));
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

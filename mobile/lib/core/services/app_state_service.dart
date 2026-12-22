@@ -878,25 +878,23 @@ class AppStateService extends ChangeNotifier {
     unawaited(SosService.instance.flushQueue());
     unawaited(IncidentSyncService.instance.flushQueue());
     if (!hasPermission(AppPermission.reportIncident)) return;
-    if (SupabaseAuthService.instance.hasSession &&
-        SupabaseAuthService.instance.isConfigured) {
-      _isOffline = false;
-      offlineNotifier.value = false;
-      notifyListeners();
-      return;
-    }
-    // Local-only legacy items without clientRequestId (non-cloud guest simulation)
+    // Clear only legacy local-only mock items (no clientRequestId).
+    // Genuine server-backed queued reports are flushed by IncidentSyncService.
+    var clearedLegacy = false;
     for (var i = 0; i < _incidents.length; i++) {
       if (_incidents[i].savedOffline &&
           (_incidents[i].clientRequestId ?? '').isEmpty) {
         _incidents[i] =
             _incidents[i].copyWith(savedOffline: false, status: 'Active');
+        clearedLegacy = true;
       }
     }
     _isOffline = false;
     offlineNotifier.value = false;
+    if (clearedLegacy) {
+      _persistIncidents();
+    }
     notifyListeners();
-    _persistIncidents();
   }
 
   bool toggleTaskAccepted(String taskId) {
