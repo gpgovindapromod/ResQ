@@ -9,21 +9,23 @@ ResQ is a flood-risk monitoring and disaster relief platform built for citizens,
 ```text
 ResQ/
 ├── mobile/      # Flutter client app (Android, iOS, Web, Desktop)
-├── backend/     # Backend API, database models, auth & inference endpoints
+├── web/         # React + Vite Authority Command Dashboard (live SOS triage & dispatch)
+├── backend/     # Supabase SQL migrations, RLS policies, RPCs & validation tooling
 └── ml/          # Flood-risk ML training scripts, datasets & exported models
 ```
 
 ### Mobile Client (`mobile/`)
 * `mobile/lib/core/`: Kerala Backwaters Material 3 theme (`app_theme.dart`, `app_colors.dart`), data models (`app_models.dart`), routing (`app_router.dart`), localization (`en` / `ml` / `hi` / `ta`), mock data, and shared services (`AppStateService`, `LocationService`, `ThemeService`, `LanguageService`, `AuthService`).
-* `mobile/lib/shared/`: Persistent responsive shell (`AppShell`), detached floating center-SOS navigation bar (`Home | Map | SOS | Help | Profile`), distinct deep-teal curved header (`UniversalHeader`), elevated cards (`ResqCard`), status/offline badges, and emergency SOS bottom sheet.
-* `mobile/lib/features/`: Feature-first modules:
-  * `home/` — Flood-risk wave hero card (`Low` / `Medium` / `High` + AI-assisted disclaimer), "What to do now" actions, Risk Map preview, quick actions, and recent alerts/shelters.
-  * `map/` — Interactive Kerala flood map (`flutter_map`) with risk zones, shelters, blocked roads, incidents, road-following shelter routing, turn-by-turn directions (`Walk` / `Drive`), and external Google Maps launch.
-  * `report/` — Crowd-sourced incident reporting with type selector, GPS tagger, camera/gallery photo picker, and offline report queuing.
-  * `help/` — Role-aware Help & Relief Hub filtering tools cleanly for Citizen, Volunteer, NGO Relief, Authority, and Donor roles.
-  * `shelters/`, `alerts/`, `safety/`, `donations/`, `volunteer/`, `dashboard/`, `auth/`, `profile/`, `onboarding/`, `splash/`.
+* `mobile/lib/shared/`: Persistent responsive shell (`AppShell`), detached floating center-SOS navigation bar (`Home | Map | SOS | Help | Profile`), distinct deep-teal curved header (`UniversalHeader`), elevated cards (`ResqCard`), status/offline badges, offline-queued + Realtime/polling SOS tracker (`SosService`), and emergency SOS bottom sheet (`sos_sheet.dart`).
+* `mobile/lib/features/`: Feature-first modules (`home`, `map`, `report`, `help`, `shelters`, `alerts`, `safety`, `donations`, `volunteer`, `dashboard`, `auth`, `profile`, `onboarding`, `splash`).
 
-See [backend/README.md](backend/README.md) and [ml/README.md](ml/README.md) for backend and ML isolation boundaries.
+### Authority Command Web Dashboard (`web/`)
+* React + Vite + TypeScript dashboard (`web/src/App.tsx`, `web/src/components/`) for verified KSDMA/DDMA authorities with 6 live modules: **SOS Triage**, **Incidents**, **Shelters**, **Alerts**, **Volunteers**, and **NGOs** (campaigns, inventory & atomic relief distribution ledger).
+* Standalone reusable sign-in component (`AuthSignInCard.tsx`) matching the Flutter app's warm-sand and deep-teal ResQ design system.
+* Authenticates via Supabase Auth and enforces role/status gates (`role = 'authority'`, `account_status = 'active'`, `verification_status = 'verified'`) through PostgreSQL RLS and trusted RPCs.
+* Subscribes to live changes via Supabase Realtime with an automatic polling fallback.
+
+See [backend/README.md](backend/README.md) for database schemas (`01`–`10`), RLS policies, migrations, and bootstrap instructions.
 
 ---
 
@@ -66,25 +68,56 @@ See [backend/README.md](backend/README.md) and [ml/README.md](ml/README.md) for 
    flutter pub get
    ```
 
-3. **Run the app**
-   ```bash
-   flutter run
+3. **Configure environment variables (`mobile/.env` and `web/.env`, both gitignored)**
+   ```env
+   # mobile/.env
+   SUPABASE_URL=https://<your-project>.supabase.co
+   SUPABASE_ANON_KEY=<your-publishable-or-anon-key>
    ```
-   If multiple devices are connected:
-   ```bash
-   flutter run -d <device_id>
+   ```env
+   # web/.env
+   VITE_SUPABASE_URL=https://<your-project>.supabase.co
+   VITE_SUPABASE_ANON_KEY=<your-publishable-or-anon-key>
+   ```
+   *(Never place `service_role` keys in `mobile/` or `web/`.)*
+
+4. **Firebase / FCM (Android, optional for background push notifications)**
+   * Register Android package `org.resq.kerala` in Firebase Console.
+   * Place `google-services.json` at `mobile/android/app/google-services.json` (gitignored).
+   * Store the Firebase Admin service account JSON in **Supabase Edge Functions → Secrets** as `FCM_SERVICE_ACCOUNT_JSON`.
+
+5. **Run the apps**
+   ```powershell
+   # Mobile (Flutter)
+   cd mobile
+   flutter run --dart-define-from-file=.env
+
+   # Authority Web Dashboard (React + Vite)
+   cd web
+   npm install
+   npm run dev
    ```
 
 ---
 
 ## 🧪 Verification & Builds
 
-Run static analysis and the widget/layout/accessibility test suite inside `mobile/`:
+Run static analysis, tests, and builds across workspaces:
 
 ```bash
+# Mobile (Flutter)
 cd mobile
 flutter analyze
 flutter test
+
+# Authority Web Dashboard (React + Vite)
+cd web
+npm install
+npm test
+npm run build
+
+# Backend SQL Migration Safety Validator
+python backend/supabase/validate_migrations.py
 ```
 
 ### Release Builds

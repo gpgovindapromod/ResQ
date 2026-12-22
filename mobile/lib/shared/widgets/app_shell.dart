@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import '../../core/auth/rbac.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
+import '../../core/services/incident_sync_service.dart';
 import '../../core/services/location_service.dart';
+import '../../core/services/sos_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../features/dashboard/authority_dashboard_screen.dart';
 import '../../features/donations/donations_screen.dart';
@@ -61,6 +64,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       LocationService.instance.initOnAppStart();
+      SosService.instance.onAppResumed();
+      IncidentSyncService.instance.onAppResumed();
     }
   }
 
@@ -82,42 +87,59 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         );
   }
 
-  Widget _rolePrimaryScreen(UserRole role) {
-    return switch (role) {
-      UserRole.citizen => HelpHubScreen(onOpenMap: () => _selectTab(1)),
-      UserRole.volunteer => const VolunteerScreen(showBackButton: false),
-      UserRole.ngoRelief || UserRole.authority =>
-        const AuthorityDashboardScreen(showBackButton: false),
-      UserRole.donor => const DonationsScreen(showBackButton: false),
-    };
+  Widget _rolePrimaryScreen(AppStateService state) {
+    final subject = state.authorizationSubject;
+    if (AuthorizationService.hasPermission(
+        subject, AppPermission.viewAuthorityDashboard)) {
+      return const AuthorityDashboardScreen(showBackButton: false);
+    }
+    if (AuthorizationService.hasPermission(
+        subject, AppPermission.viewVolunteerHub)) {
+      return const VolunteerScreen(showBackButton: false);
+    }
+    if (subject.effectiveRole == UserRole.donor &&
+        AuthorizationService.hasPermission(
+            subject, AppPermission.viewDonationsPortal)) {
+      return const DonationsScreen(showBackButton: false);
+    }
+    return HelpHubScreen(onOpenMap: () => _selectTab(1));
   }
 
   ({IconData icon, IconData active, String label}) _roleDestination(
-    UserRole role,
+    AppStateService state,
     AppLocalizations loc,
   ) {
-    return switch (role) {
-      UserRole.citizen => (
-          icon: Icons.support_rounded,
-          active: Icons.support_rounded,
-          label: loc.translate('help'),
-        ),
-      UserRole.volunteer => (
-          icon: Icons.volunteer_activism_outlined,
-          active: Icons.volunteer_activism_rounded,
-          label: loc.tr('Tasks'),
-        ),
-      UserRole.ngoRelief || UserRole.authority => (
-          icon: Icons.admin_panel_settings_outlined,
-          active: Icons.admin_panel_settings_rounded,
-          label: loc.tr('Command'),
-        ),
-      UserRole.donor => (
-          icon: Icons.favorite_outline_rounded,
-          active: Icons.favorite_rounded,
-          label: loc.tr('Donate'),
-        ),
-    };
+    final subject = state.authorizationSubject;
+    if (AuthorizationService.hasPermission(
+        subject, AppPermission.viewAuthorityDashboard)) {
+      return (
+        icon: Icons.admin_panel_settings_outlined,
+        active: Icons.admin_panel_settings_rounded,
+        label: loc.tr('Command'),
+      );
+    }
+    if (AuthorizationService.hasPermission(
+        subject, AppPermission.viewVolunteerHub)) {
+      return (
+        icon: Icons.volunteer_activism_outlined,
+        active: Icons.volunteer_activism_rounded,
+        label: loc.tr('Tasks'),
+      );
+    }
+    if (subject.effectiveRole == UserRole.donor &&
+        AuthorizationService.hasPermission(
+            subject, AppPermission.viewDonationsPortal)) {
+      return (
+        icon: Icons.favorite_outline_rounded,
+        active: Icons.favorite_rounded,
+        label: loc.tr('Donate'),
+      );
+    }
+    return (
+      icon: Icons.support_rounded,
+      active: Icons.support_rounded,
+      label: loc.translate('help'),
+    );
   }
 
   Widget _rootForTab(int index) {
@@ -127,9 +149,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           onOpenReport: _openReportInCurrentTab,
         ),
       1 => MapScreen(onReportHere: _openReportInCurrentTab),
-      2 => ValueListenableBuilder<UserRole>(
-          valueListenable: AppStateService.instance.roleListenable,
-          builder: (_, role, _) => _rolePrimaryScreen(role),
+      2 => AnimatedBuilder(
+          animation: AppStateService.instance,
+          builder: (_, _) => _rolePrimaryScreen(AppStateService.instance),
         ),
       _ => ProfileScreen(onOpenMap: () => _selectTab(1)),
     };
@@ -168,13 +190,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           );
 
           return AnimatedBuilder(
-            animation: state,
+            animation: Listenable.merge([state, SosService.instance]),
             child: rawStack,
             builder: (context, cachedStack) {
               final destinations = [
                 (icon: Icons.home_outlined, active: Icons.home_rounded, label: loc.translate('home')),
                 (icon: Icons.map_outlined, active: Icons.map_rounded, label: loc.translate('map')),
-                _roleDestination(state.role, loc),
+                _roleDestination(state, loc),
                 (icon: Icons.person_outline_rounded, active: Icons.person_rounded, label: loc.translate('profile')),
               ];
               final bannerVisible = state.isOffline || state.offlineQueuedCount > 0;

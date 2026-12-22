@@ -244,7 +244,7 @@ class MockStateSwitcher extends StatelessWidget {
           icon: emptyIcon,
           title: emptyTitle,
           message: emptyMessage,
-          actionLabel: 'Restore Mock Data',
+          actionLabel: 'Reload Data',
           onAction: onResetState,
         );
       case MockViewState.error:

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/auth/rbac.dart';
 import '../../core/data/mock_data.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
@@ -26,11 +27,16 @@ class HelpHubScreen extends StatelessWidget {
   }
 
   List<Widget> _tilesForRole(BuildContext context, AppStateService state) {
-    final role = state.role;
+    final subject = state.authorizationSubject;
+    final effectiveRole = subject.effectiveRole;
     final theme = Theme.of(context);
     final c = context.resqColors;
     final isDark = theme.brightness == Brightness.dark;
-    final openShelters = state.shelters.where((s) => s.availability != ShelterAvailability.full).length;
+    final openShelters = state.shelters
+        .where((s) =>
+            s.availability == ShelterAvailability.open ||
+            s.availability == ShelterAvailability.fillingFast)
+        .length;
 
     final sheltersCard = _HubCard(
       icon: Icons.night_shelter_rounded,
@@ -90,22 +96,42 @@ class HelpHubScreen extends StatelessWidget {
       iconBg: isDark ? c.infoBg : c.headerBg,
       iconFg: isDark ? c.infoText : c.onHeader,
       accent: isDark ? c.info : c.headerBg,
-      title: role == UserRole.ngoRelief ? 'NGO Relief Coordination' : 'Authority Command Dashboard',
+      title: effectiveRole == UserRole.ngoRelief ? 'NGO Relief Coordination' : 'Authority Command Dashboard',
       subtitle: '${state.incidents.length} active incidents • ${state.shelters.length} camps managed',
       badge: VerifiedBadge(
         status: VerificationStatus.verified,
-        customLabel: role == UserRole.ngoRelief ? 'NGO Mode' : 'DDMA Command',
+        customLabel: effectiveRole == UserRole.ngoRelief ? 'NGO Mode' : 'DDMA Command',
       ),
       onTap: () => _push(context, const AuthorityDashboardScreen()),
     );
 
-    return switch (role) {
-      UserRole.citizen => [sheltersCard, safetyCard, alertsCard, donationsCard],
-      UserRole.volunteer => [volunteerCard, sheltersCard, safetyCard, alertsCard],
-      UserRole.ngoRelief => [commandCard, donationsCard, sheltersCard, volunteerCard, alertsCard],
-      UserRole.authority => [commandCard, sheltersCard, alertsCard, volunteerCard],
-      UserRole.donor => [donationsCard, alertsCard, sheltersCard, safetyCard],
-    };
+    final cards = <Widget>[];
+    if (AuthorizationService.hasPermission(subject, AppPermission.viewAuthorityDashboard)) {
+      cards.add(commandCard);
+    }
+    if (AuthorizationService.hasPermission(subject, AppPermission.viewVolunteerHub) &&
+        effectiveRole == UserRole.volunteer) {
+      cards.add(volunteerCard);
+    }
+    if (effectiveRole == UserRole.donor &&
+        AuthorizationService.hasPermission(subject, AppPermission.viewDonationsPortal)) {
+      cards.add(donationsCard);
+    }
+    cards.addAll([
+      if (AuthorizationService.hasPermission(subject, AppPermission.viewShelters)) sheltersCard,
+      if (effectiveRole != UserRole.ngoRelief && effectiveRole != UserRole.authority) safetyCard,
+      if (AuthorizationService.hasPermission(subject, AppPermission.viewAlerts)) alertsCard,
+      if (effectiveRole == UserRole.ngoRelief &&
+          AuthorizationService.hasPermission(subject, AppPermission.viewDonationsPortal))
+        donationsCard,
+      if ((effectiveRole == UserRole.ngoRelief || effectiveRole == UserRole.authority) &&
+          AuthorizationService.hasPermission(subject, AppPermission.viewAssignedVolunteerTasks))
+        volunteerCard,
+      if (effectiveRole == UserRole.citizen &&
+          AuthorizationService.hasPermission(subject, AppPermission.viewDonationsPortal))
+        donationsCard,
+    ]);
+    return cards.isEmpty ? [sheltersCard, safetyCard, alertsCard] : cards;
   }
 
   @override

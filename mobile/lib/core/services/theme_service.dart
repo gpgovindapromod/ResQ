@@ -17,6 +17,8 @@ class ThemeService {
       final savedTheme = prefs.getString(_themePrefKey);
       if (savedTheme == 'dark') {
         themeModeNotifier.value = ThemeMode.dark;
+      } else if (savedTheme == 'system') {
+        themeModeNotifier.value = ThemeMode.system;
       } else {
         themeModeNotifier.value = ThemeMode.light;
       }

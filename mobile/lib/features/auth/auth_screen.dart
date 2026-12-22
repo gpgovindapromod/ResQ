@@ -182,7 +182,7 @@ class _AuthScreenState extends State<AuthScreen> {
         await AppStateService.instance.applyCloudProfile(profile);
       }
       await AuthService.setOnboardingDone(true);
-      await AuthService.setLoggedIn(true);
+      await AuthService.setLoggedIn(true, isGuest: false);
       if (!mounted) return;
       Navigator.pushReplacementNamed(context, AppRouter.shell);
     }
@@ -196,116 +196,123 @@ class _AuthScreenState extends State<AuthScreen> {
     final useCloudAuth =
         AppConfig.current.hasConfiguredSupabase && !state.isOffline;
 
-    if (useCloudAuth) {
+    if (!useCloudAuth) {
       setState(() {
-        _isSubmitting = true;
-        _authError = null;
-        _pendingVerificationEmail = null;
+        _authError = loc.tr(
+          state.isOffline
+              ? 'Internet connection is required to sign in or register. Use Continue as Emergency Guest for offline access.'
+              : 'Cloud authentication is not configured. Use Continue as Emergency Guest.',
+        );
       });
-      try {
-        final roleDetail = _isSignUp ? _resolvedRoleDetail(state.role) : '';
-        final outcome = _isSignUp
-            ? await SupabaseAuthService.instance.signUp(
-                fullName: _nameController.text,
-                email: _emailController.text,
-                phone: _phoneController.text,
-                area: _areaController.text,
-                emergencyContact: _emergencyContactController.text,
-                bloodGroup: _bloodGroup,
-                role: state.role,
-                roleDetail: roleDetail,
-                password: _passwordController.text,
-              )
-            : await SupabaseAuthService.instance.signIn(
-                contact: _contactController.text,
-                password: _passwordController.text,
-              );
+      return;
+    }
 
-        if (!mounted) return;
-        if (outcome.requiresEmailConfirmation) {
-          final targetEmail = outcome.pendingEmail ?? _emailController.text.trim().toLowerCase();
-          if (state.role == UserRole.volunteer) {
-            state.updateProfile(
-              name: _nameController.text,
-              location: _areaController.text,
-              email: targetEmail,
+    setState(() {
+      _isSubmitting = true;
+      _authError = null;
+      _pendingVerificationEmail = null;
+    });
+    try {
+      final roleDetail = _isSignUp ? _resolvedRoleDetail(state.role) : '';
+      final outcome = _isSignUp
+          ? await SupabaseAuthService.instance.signUp(
+              fullName: _nameController.text,
+              email: _emailController.text,
               phone: _phoneController.text,
+              area: _areaController.text,
               emergencyContact: _emergencyContactController.text,
               bloodGroup: _bloodGroup,
+              role: state.role,
               roleDetail: roleDetail,
-              volunteerAvailableOverride: _volunteerReady,
-              volunteerSkillsOverride: _selectedVolunteerSkills,
+              password: _passwordController.text,
+            )
+          : await SupabaseAuthService.instance.signIn(
+              contact: _contactController.text,
+              password: _passwordController.text,
             );
-          }
-          setState(() {
-            _isSubmitting = false;
-            _pendingVerificationEmail = targetEmail;
-            _contactController.text = targetEmail;
-            _isSignUp = false;
-          });
-          await _showEmailOtpSheet(
-            targetEmail,
-            password: _passwordController.text,
-          );
-          return;
-        }
 
-        if (outcome.profile != null) {
-          await state.applyCloudProfile(outcome.profile!);
-        } else if (_isSignUp) {
+      if (!mounted) return;
+      if (outcome.requiresEmailConfirmation) {
+        final targetEmail =
+            outcome.pendingEmail ?? _emailController.text.trim().toLowerCase();
+        if (state.role == UserRole.volunteer) {
           state.updateProfile(
             name: _nameController.text,
             location: _areaController.text,
-            email: _emailController.text,
+            email: targetEmail,
             phone: _phoneController.text,
             emergencyContact: _emergencyContactController.text,
             bloodGroup: _bloodGroup,
             roleDetail: roleDetail,
-            volunteerAvailableOverride:
-                state.role == UserRole.volunteer ? _volunteerReady : null,
-            volunteerSkillsOverride:
-                state.role == UserRole.volunteer ? _selectedVolunteerSkills : null,
+            volunteerAvailableOverride: _volunteerReady,
+            volunteerSkillsOverride: _selectedVolunteerSkills,
           );
         }
-      } on SupabaseAuthException catch (e) {
-        if (!mounted) return;
-        final unconfirmed = e.message.toLowerCase().contains('confirm') &&
-            _contactController.text.contains('@');
         setState(() {
           _isSubmitting = false;
-          _authError = e.message;
-          _pendingVerificationEmail =
-              unconfirmed ? _contactController.text.trim().toLowerCase() : null;
+          _pendingVerificationEmail = targetEmail;
+          _contactController.text = targetEmail;
+          _isSignUp = false;
         });
-        return;
-      } catch (_) {
-        if (!mounted) return;
-        setState(() {
-          _isSubmitting = false;
-          _authError = loc.tr('Unable to connect to cloud login. Try Emergency Guest offline.');
-        });
+        await _showEmailOtpSheet(
+          targetEmail,
+          password: _passwordController.text,
+        );
         return;
       }
+
+      if (outcome.profile != null) {
+        await state.applyCloudProfile(outcome.profile!);
+        if (outcome.profile!.verificationStatus == 'pending' && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                loc.tr(
+                  'Your Volunteer/NGO/Authority application is pending verification. Signed in with Citizen access until approved.',
+                ),
+              ),
+            ),
+          );
+        }
+      } else if (_isSignUp) {
+        state.updateProfile(
+          name: _nameController.text,
+          location: _areaController.text,
+          email: _emailController.text,
+          phone: _phoneController.text,
+          emergencyContact: _emergencyContactController.text,
+          bloodGroup: _bloodGroup,
+          roleDetail: roleDetail,
+          volunteerAvailableOverride:
+              state.role == UserRole.volunteer ? _volunteerReady : null,
+          volunteerSkillsOverride:
+              state.role == UserRole.volunteer ? _selectedVolunteerSkills : null,
+        );
+      }
+    } on SupabaseAuthException catch (e) {
       if (!mounted) return;
-      setState(() => _isSubmitting = false);
-    } else if (_isSignUp) {
-      state.updateProfile(
-        name: _nameController.text,
-        location: _areaController.text,
-        email: _emailController.text,
-        phone: _phoneController.text,
-        emergencyContact: _emergencyContactController.text,
-        bloodGroup: _bloodGroup,
-        roleDetail: _resolvedRoleDetail(state.role),
-        volunteerAvailableOverride:
-            state.role == UserRole.volunteer ? _volunteerReady : null,
-        volunteerSkillsOverride:
-            state.role == UserRole.volunteer ? _selectedVolunteerSkills : null,
-      );
+      final unconfirmed = e.message.toLowerCase().contains('confirm') &&
+          _contactController.text.contains('@');
+      setState(() {
+        _isSubmitting = false;
+        _authError = e.message;
+        _pendingVerificationEmail =
+            unconfirmed ? _contactController.text.trim().toLowerCase() : null;
+      });
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _authError = loc.tr('Unable to connect to cloud login. Try Emergency Guest offline.');
+      });
+      return;
     }
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
 
     await AuthService.setOnboardingDone(true);
-    await AuthService.setLoggedIn(true);
+    await AuthService.setLoggedIn(true, isGuest: false);
     if (!mounted) return;
     Navigator.pushReplacementNamed(context, AppRouter.shell);
   }
@@ -313,9 +320,9 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _continueAsGuest() async {
     if (_isSubmitting) return;
     await SupabaseAuthService.instance.clearTokens();
-    await AppStateService.instance.setRole(UserRole.citizen);
     await AuthService.setOnboardingDone(true);
-    await AuthService.setLoggedIn(true);
+    await AuthService.setLoggedIn(true, isGuest: true);
+    await AppStateService.instance.setRole(UserRole.citizen);
     if (!mounted) return;
     Navigator.pushReplacementNamed(context, AppRouter.shell);
   }
@@ -605,8 +612,10 @@ class _AuthScreenState extends State<AuthScreen> {
                                     if (_pendingVerificationEmail != null) ...[
                                       const SizedBox(height: AppTokens.s8),
                                       FilledButton.tonalIcon(
-                                        onPressed: () =>
-                                            _showEmailOtpSheet(_pendingVerificationEmail!),
+                                        onPressed: () => _showEmailOtpSheet(
+                                          _pendingVerificationEmail!,
+                                          password: _passwordController.text,
+                                        ),
                                         icon: const Icon(Icons.mark_email_read_outlined, size: 18),
                                         label: Text(loc.tr('Enter Email OTP')),
                                       ),
@@ -730,9 +739,9 @@ class _AuthScreenState extends State<AuthScreen> {
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             decoration: InputDecoration(
-              labelText: loc.tr('Email Address (for Free OTP)'),
+              labelText: loc.tr('Email Address'),
               hintText: 'e.g. govind@gmail.com',
-              helperText: loc.tr('Free OTP emailed here'),
+              helperText: loc.tr('Verification code will be sent to this email'),
               helperMaxLines: 2,
               prefixIcon: const Icon(Icons.alternate_email_rounded),
             ),

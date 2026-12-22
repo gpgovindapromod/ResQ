@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import '../../core/auth/rbac.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
@@ -32,17 +33,53 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
     return AnimatedBuilder(
       animation: state,
       builder: (context, _) {
+        final subject = state.authorizationSubject;
+        final canViewDashboard = AuthorizationService.hasPermission(
+          subject,
+          AppPermission.viewAuthorityDashboard,
+        );
+        final canVerifyIncidents = AuthorizationService.hasPermission(
+          subject,
+          AppPermission.verifyAndDispatchIncident,
+        );
+        final canManageShelters = AuthorizationService.hasPermission(
+          subject,
+          AppPermission.manageShelters,
+        );
+        final canAssignTasks = AuthorizationService.hasPermission(
+          subject,
+          AppPermission.assignVolunteerTasks,
+        );
         final urgentCount = state.incidents.where((i) => i.status == 'Urgent' || i.status == 'Pending Review').length;
         final totalOccupied = state.shelters.fold<int>(0, (sum, s) => sum + s.currentOccupancy);
         final totalCapacity = state.shelters.fold<int>(0, (sum, s) => sum + s.maxCapacity);
 
         return Scaffold(
           appBar: UniversalHeader(
-            title: state.role == UserRole.ngoRelief ? 'NGO Relief Command' : 'Authority Dashboard',
+            title: subject.effectiveRole == UserRole.ngoRelief
+                ? 'NGO Relief Command'
+                : 'Authority Dashboard',
             showBackButton: widget.showBackButton,
           ),
           body: SafeArea(
-            child: MockStateSwitcher(
+            child: !canViewDashboard
+                ? EmptyStateView(
+                    icon: Icons.lock_outline_rounded,
+                    title: 'Command Access Restricted',
+                    message: AuthorizationService.denialReason(
+                      subject,
+                      AppPermission.viewAuthorityDashboard,
+                    ),
+                    actionLabel:
+                        widget.showBackButton && Navigator.canPop(context)
+                            ? 'Go Back'
+                            : null,
+                    onAction:
+                        widget.showBackButton && Navigator.canPop(context)
+                            ? () => Navigator.pop(context)
+                            : null,
+                  )
+                : MockStateSwitcher(
               viewState: state.viewState,
               onResetState: () => state.setViewState(MockViewState.normal),
               emptyTitle: 'No active command records',
@@ -198,10 +235,11 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                                       context.tr('Assigned: ${inc.assignedTeam}'),
                                       style: theme.textTheme.labelMedium?.copyWith(color: cs.primary),
                                     )
-                                  else
+                                  else if (canVerifyIncidents)
                                     FilledButton.tonalIcon(
                                       onPressed: () {
-                                        state.assignIncident(inc.id, 'DDMA Rapid Team Alpha');
+                                        final ok = state.assignIncident(inc.id, 'DDMA Rapid Team Alpha');
+                                        if (!ok) return;
                                         ScaffoldMessenger.of(context).showSnackBar(
                                           SnackBar(content: Text(context.tr('Dispatched team to ${inc.area}'))),
                                         );
@@ -217,8 +255,10 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                             final shelter = state.shelters[index];
                             final risk = switch (shelter.availability) {
                               ShelterAvailability.open => RiskLevel.low,
-                              ShelterAvailability.fillingFast => RiskLevel.medium,
-                              ShelterAvailability.full => RiskLevel.high,
+                              ShelterAvailability.fillingFast ||
+                              ShelterAvailability.standby => RiskLevel.medium,
+                              ShelterAvailability.full ||
+                              ShelterAvailability.closed => RiskLevel.high,
                             };
                             return ResqCard(
                               child: Column(
@@ -241,23 +281,25 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                                     leftLabel: shelter.address,
                                     rightLabel: '${shelter.currentOccupancy}/${shelter.maxCapacity}',
                                   ),
-                                  const SizedBox(height: AppTokens.s12),
-                                  Wrap(
-                                    spacing: AppTokens.s8,
-                                    runSpacing: AppTokens.s8,
-                                    children: [
-                                      OutlinedButton.icon(
-                                        onPressed: () => state.adjustShelterOccupancy(shelter.id, -10),
-                                        icon: const Icon(Icons.remove_rounded, size: 18),
-                                        label: const Text('-10'),
-                                      ),
-                                      FilledButton.tonalIcon(
-                                        onPressed: () => state.adjustShelterOccupancy(shelter.id, 10),
-                                        icon: const Icon(Icons.add_rounded, size: 18),
-                                        label: Text(context.tr('+10 Occupants')),
-                                      ),
-                                    ],
-                                  ),
+                                  if (canManageShelters) ...[
+                                    const SizedBox(height: AppTokens.s12),
+                                    Wrap(
+                                      spacing: AppTokens.s8,
+                                      runSpacing: AppTokens.s8,
+                                      children: [
+                                        OutlinedButton.icon(
+                                          onPressed: () => state.adjustShelterOccupancy(shelter.id, -10),
+                                          icon: const Icon(Icons.remove_rounded, size: 18),
+                                          label: const Text('-10'),
+                                        ),
+                                        FilledButton.tonalIcon(
+                                          onPressed: () => state.adjustShelterOccupancy(shelter.id, 10),
+                                          icon: const Icon(Icons.add_rounded, size: 18),
+                                          label: Text(context.tr('+10 Occupants')),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ],
                               ),
                             );
@@ -290,10 +332,11 @@ class _AuthorityDashboardScreenState extends State<AuthorityDashboardScreen> {
                                         style: theme.textTheme.labelMedium,
                                       ),
                                     ),
-                                    FilledButton.tonal(
-                                      onPressed: () => state.toggleTaskAccepted(task.id),
-                                      child: Text(context.tr(task.accepted ? 'Reassign' : 'Assign Me')),
-                                    ),
+                                    if (canAssignTasks)
+                                      FilledButton.tonal(
+                                        onPressed: () => state.toggleTaskAccepted(task.id),
+                                        child: Text(context.tr(task.accepted ? 'Reassign' : 'Assign Me')),
+                                      ),
                                   ],
                                 ),
                               ],

@@ -63,3 +63,8 @@ dist/
 *.h5
 *.onnx
 devtools_trace.json
+
+# Firebase credentials
+google-services.json
+GoogleService-Info.plist
+*-firebase-adminsdk-*.json

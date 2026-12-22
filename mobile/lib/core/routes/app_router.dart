@@ -9,31 +9,36 @@ import '../../features/safety/safety_guides_screen.dart';
 import '../../features/shelters/shelter_screen.dart';
 import '../../features/volunteer/volunteer_screen.dart';
 import '../../shared/widgets/app_shell.dart';
+import '../auth/rbac.dart';
 import '../models/app_models.dart';
 import '../services/app_state_service.dart';
+import '../services/auth_service.dart';
+import '../services/supabase_auth_service.dart';
 
 typedef FeatureRouteBuilder = Widget Function(RouteSettings settings, Uri uri);
 
 /// Access policy applied to a route before navigation completes.
-enum RouteAccessLevel { public, authenticated, roleRestricted }
+enum RouteAccessLevel { public, authenticated, permissionRestricted }
 
-/// Metadata & authorization constraints registered for a route path.
+/// Metadata & centralized authorization constraint registered for a route path.
 @immutable
 class RouteGuardPolicy {
   final RouteAccessLevel accessLevel;
-  final Set<UserRole> allowedRoles;
+  final AppPermission? requiredPermission;
 
   const RouteGuardPolicy({
     this.accessLevel = RouteAccessLevel.public,
-    this.allowedRoles = const {},
+    this.requiredPermission,
   });
 
-  bool permits({required bool isAuthenticated, required UserRole role}) {
+  bool permits(AuthorizationSubject subject) {
     return switch (accessLevel) {
       RouteAccessLevel.public => true,
-      RouteAccessLevel.authenticated => isAuthenticated,
-      RouteAccessLevel.roleRestricted =>
-        isAuthenticated && (allowedRoles.isEmpty || allowedRoles.contains(role)),
+      RouteAccessLevel.authenticated => subject.isAuthenticated,
+      RouteAccessLevel.permissionRestricted =>
+        subject.isAuthenticated &&
+            (requiredPermission == null ||
+                AuthorizationService.hasPermission(subject, requiredPermission!)),
     };
   }
 }
@@ -47,8 +52,8 @@ class RouteGuardResult {
   const RouteGuardResult({required this.allowed, required this.targetRoute});
 }
 
-/// Centralized, extensible router supporting deep-link URIs, modular feature
-/// route registration, authentication checks, and role-based access control.
+/// Centralized, extensible router delegating authorization decisions to
+/// [AuthorizationService] rather than scattering hardcoded role checks.
 class AppRouter {
   static const String onboarding = '/onboarding';
   static const String auth = '/auth';
@@ -74,36 +79,47 @@ class AppRouter {
     shell: RouteGuardPolicy(accessLevel: RouteAccessLevel.authenticated),
     home: RouteGuardPolicy(accessLevel: RouteAccessLevel.authenticated),
     map: RouteGuardPolicy(accessLevel: RouteAccessLevel.authenticated),
-    report: RouteGuardPolicy(accessLevel: RouteAccessLevel.authenticated),
+    report: RouteGuardPolicy(
+      accessLevel: RouteAccessLevel.permissionRestricted,
+      requiredPermission: AppPermission.reportIncident,
+    ),
     help: RouteGuardPolicy(accessLevel: RouteAccessLevel.authenticated),
     profile: RouteGuardPolicy(accessLevel: RouteAccessLevel.authenticated),
-    shelters: RouteGuardPolicy(accessLevel: RouteAccessLevel.authenticated),
-    alerts: RouteGuardPolicy(accessLevel: RouteAccessLevel.authenticated),
-    volunteer: RouteGuardPolicy(
-      accessLevel: RouteAccessLevel.roleRestricted,
-      allowedRoles: {UserRole.volunteer, UserRole.ngoRelief, UserRole.authority},
+    shelters: RouteGuardPolicy(
+      accessLevel: RouteAccessLevel.permissionRestricted,
+      requiredPermission: AppPermission.viewShelters,
     ),
-    safety: RouteGuardPolicy(accessLevel: RouteAccessLevel.authenticated),
-    donations: RouteGuardPolicy(accessLevel: RouteAccessLevel.authenticated),
+    alerts: RouteGuardPolicy(
+      accessLevel: RouteAccessLevel.permissionRestricted,
+      requiredPermission: AppPermission.viewAlerts,
+    ),
+    volunteer: RouteGuardPolicy(
+      accessLevel: RouteAccessLevel.permissionRestricted,
+      requiredPermission: AppPermission.viewVolunteerHub,
+    ),
+    safety: RouteGuardPolicy(
+      accessLevel: RouteAccessLevel.permissionRestricted,
+      requiredPermission: AppPermission.viewPublicFeatures,
+    ),
+    donations: RouteGuardPolicy(
+      accessLevel: RouteAccessLevel.permissionRestricted,
+      requiredPermission: AppPermission.viewDonationsPortal,
+    ),
     dashboard: RouteGuardPolicy(
-      accessLevel: RouteAccessLevel.roleRestricted,
-      allowedRoles: {UserRole.ngoRelief, UserRole.authority},
+      accessLevel: RouteAccessLevel.permissionRestricted,
+      requiredPermission: AppPermission.viewAuthorityDashboard,
     ),
   };
 
-  /// Allows feature teams to register modular sub-routes without editing core
-  /// router switch blocks.
   static void registerFeatureRoute(String path, FeatureRouteBuilder builder) {
     _customFeatureRoutes[normalizeRoutePath(path)] = builder;
   }
 
-  /// Removes a dynamically registered route (primarily for isolated tests).
   @visibleForTesting
   static void unregisterFeatureRoute(String path) {
     _customFeatureRoutes.remove(normalizeRoutePath(path));
   }
 
-  /// Normalizes incoming route strings or deep-link URIs (`resq://app/map?tab=1` -> `/map`).
   static String normalizeRoutePath(String? rawName) {
     if (rawName == null || rawName.trim().isEmpty) return '/';
     final uri = Uri.tryParse(rawName.trim());
@@ -117,15 +133,32 @@ class AppRouter {
     return path;
   }
 
-  /// Evaluates authentication and RBAC constraints for [routeName].
+  /// Evaluates authentication and RBAC permissions for [routeName].
   static RouteGuardResult evaluateGuard(
     String? routeName, {
     required bool isAuthenticated,
     required UserRole activeRole,
+    AccountStatus? accountStatus,
+    String? verificationStatus,
+    bool isGuest = false,
   }) {
     final normalized = normalizeRoutePath(routeName);
     final policy = routePolicies[normalized];
-    if (policy == null || policy.permits(isAuthenticated: isAuthenticated, role: activeRole)) {
+    final state = AppStateService.instance;
+    final supa = SupabaseAuthService.instance;
+    final subject = AuthorizationSubject(
+      userId: supa.session?.userId ?? 'local-user',
+      role: activeRole,
+      requestedRole: state.requestedRole,
+      accountStatus: accountStatus ?? state.accountStatus,
+      verificationStatus: verificationStatus ?? state.verificationStatus,
+      organizationId: state.organizationId,
+      isAuthenticated: isAuthenticated,
+      isGuest: isGuest,
+      isCloudBacked: supa.hasSession,
+    );
+
+    if (policy == null || policy.permits(subject)) {
       return RouteGuardResult(allowed: true, targetRoute: normalized);
     }
     if (!isAuthenticated) {
@@ -136,18 +169,23 @@ class AppRouter {
 
   static Route<dynamic> generateRoute(
     RouteSettings settings, {
-    bool enforceGuards = false,
-    bool isAuthenticated = true,
+    bool enforceGuards = true,
+    bool? isAuthenticated,
+    bool? isGuest,
   }) {
     final raw = settings.name ?? '/';
     final uri = Uri.tryParse(raw) ?? Uri(path: '/');
     var routePath = normalizeRoutePath(raw);
 
     if (enforceGuards) {
+      final resolvedAuth = isAuthenticated ??
+          (AuthService.isLoggedInSync || SupabaseAuthService.instance.hasSession);
+      final resolvedGuest = isGuest ?? AuthService.isGuestSync;
       final guard = evaluateGuard(
         routePath,
-        isAuthenticated: isAuthenticated,
+        isAuthenticated: resolvedAuth,
         activeRole: AppStateService.instance.role,
+        isGuest: resolvedGuest,
       );
       if (!guard.allowed) {
         routePath = guard.targetRoute;
@@ -203,10 +241,11 @@ class AppRouter {
     return PageRouteBuilder<void>(
       settings: settings,
       transitionDuration: const Duration(milliseconds: 220),
+      reverseTransitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (_, _, _) => page,
       transitionsBuilder: (_, animation, _, child) {
-        final fade = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-        return FadeTransition(opacity: fade, child: child);
+        final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+        return FadeTransition(opacity: curved, child: child);
       },
     );
   }

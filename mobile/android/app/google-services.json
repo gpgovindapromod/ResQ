@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "469380416308",
+    "project_id": "resq-da47e",
+    "storage_bucket": "resq-da47e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:469380416308:android:00e9fff56d84c0f97edb61",
+        "android_client_info": {
+          "package_name": "org.resq.kerala"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBmSP6qHIfJoO4NqtzFGFRUSEFUBlZbClc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

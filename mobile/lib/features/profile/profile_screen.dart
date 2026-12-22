@@ -82,7 +82,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   onPressed: () async {
                     Navigator.pop(ctx);
                     await AuthService.logout();
-                    await AppStateService.instance.removeProfilePicture();
                     if (context.mounted) {
                       Navigator.of(context, rootNavigator: true)
                           .pushNamedAndRemoveUntil(AppRouter.auth, (route) => false);
@@ -120,8 +119,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             final cloudSubtitle = supa.hasSession
                 ? 'Signed in • ${supa.cachedProfile?.email.isNotEmpty == true ? supa.cachedProfile!.email : supa.session!.email}'
                 : (supa.isConfigured
-                    ? 'Supabase configured • Guest / Local session'
-                    : 'Local profile • Set SUPABASE_URL & SUPABASE_ANON_KEY to sync');
+                    ? 'Guest / Local session'
+                    : 'Local profile • Sign in to sync account');
 
             return ResponsiveContent(
               child: ListView(
@@ -142,9 +141,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       SettingsItem(
                         icon: state.role.icon,
                         title: 'Active Role',
-                        subtitle: state.roleDetail.isNotEmpty
-                            ? '${state.role.label} • ${state.roleDetail}'
-                            : '${state.role.label} • Tap to switch flow',
+                        subtitle: state.verificationStatus == 'pending' && state.requestedRole != null
+                            ? '${state.role.label} • ${state.requestedRole!.label} verification pending'
+                            : (state.roleDetail.isNotEmpty
+                                ? '${state.role.label} • ${state.roleDetail}'
+                                : '${state.role.label} • Tap to switch flow'),
                         onTap: _showRoleSwitcher,
                       ),
                       SettingsItem(
@@ -169,7 +170,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       SettingsItem(
                         icon: Icons.cloud_done_outlined,
-                        title: 'Cloud Profile Sync (Supabase)',
+                        title: 'Account Sync',
                         subtitle: cloudSubtitle,
                         onTap: () async {
                           if (supa.hasSession && supa.isConfigured && !state.isOffline) {
@@ -182,17 +183,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               SnackBar(
                                 content: Text(
                                   refreshed != null
-                                      ? loc.tr('Profile synced from Supabase Cloud DB')
-                                      : loc.tr('Could not reach Supabase right now'),
+                                      ? loc.tr('Profile synced successfully')
+                                      : loc.tr('Could not sync profile right now'),
                                 ),
                               ),
                             );
                           } else {
                             _showInfoModal(
-                              'Cloud Profile Sync (Supabase)',
+                              'Account Sync',
                               supa.isConfigured
-                                  ? 'Currently running in guest/offline mode. Sign in from the login screen to sync your profile with Supabase PostgreSQL.'
-                                  : 'Run backend/supabase/01_profiles_auth.sql in your Supabase project to sync login and profiles.',
+                                  ? 'Currently running in guest/offline mode. Sign in from the login screen to sync your profile across devices.'
+                                  : 'Cloud sync is currently unavailable. Try again later or sign in when online.',
                             );
                           }
                         },

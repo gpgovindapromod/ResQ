@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/data/mock_data.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
 import '../../core/services/location_service.dart';
+import '../../core/services/shelter_sync_service.dart';
+import '../../core/services/supabase_auth_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/resq_card.dart';
 import '../../shared/widgets/offline_map_tile_provider.dart';
@@ -45,7 +48,20 @@ class _MapScreenState extends State<MapScreen> {
   bool _searchingRemotePlace = false;
 
   @override
+  void initState() {
+    super.initState();
+    final supa = SupabaseAuthService.instance;
+    if (supa.isConfigured && supa.hasSession) {
+      ShelterSyncService.instance.acquireWatch();
+      if (!AppStateService.instance.isOffline) {
+        ShelterSyncService.instance.refreshShelters();
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    ShelterSyncService.instance.releaseWatch();
     _searchController.dispose();
     _mapController.dispose();
     super.dispose();
@@ -78,7 +94,11 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   ShelterInfo? _nearestOpenShelter(List<ShelterInfo> shelters) {
-    final open = shelters.where((s) => s.availability != ShelterAvailability.full).toList();
+    final open = shelters
+        .where((s) =>
+            s.availability == ShelterAvailability.open ||
+            s.availability == ShelterAvailability.fillingFast)
+        .toList();
     if (open.isEmpty) return shelters.isEmpty ? null : shelters.first;
     open.sort(
       (a, b) => _metersBetween(_currentLocation, a.location)
@@ -156,6 +176,29 @@ class _MapScreenState extends State<MapScreen> {
     return LatLng(lat / zone.points.length, lng / zone.points.length);
   }
 
+  /// Ray-casting point-in-polygon check for risk zone hit detection.
+  bool _isPointInPolygon(LatLng point, List<LatLng> polygon) {
+    if (polygon.length < 3) return false;
+    var inside = false;
+    final x = point.longitude;
+    final y = point.latitude;
+    for (var i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      final xi = polygon[i].longitude;
+      final yi = polygon[i].latitude;
+      final xj = polygon[j].longitude;
+      final yj = polygon[j].latitude;
+      final intersects = ((yi > y) != (yj > y)) &&
+          (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
+      if (intersects) inside = !inside;
+    }
+    return inside;
+  }
+
+  bool _matchesCategoryKeyword(String query, List<String> keywords) {
+    if (query.length < 3) return false;
+    return keywords.any((kw) => kw.startsWith(query));
+  }
+
   List<_MapSearchResult> _buildSearchResults(
     String rawQuery,
     AppStateService state,
@@ -167,10 +210,12 @@ class _MapScreenState extends State<MapScreen> {
     final hasFix = LocationService.instance.hasLiveFix;
     final results = <_MapSearchResult>[];
 
+    final matchesShelterCategory =
+        _matchesCategoryKeyword(q, const ['shelter', 'shelters', 'camp', 'camps']);
     for (final shelter in state.shelters) {
       if (shelter.name.toLowerCase().contains(q) ||
           shelter.address.toLowerCase().contains(q) ||
-          'shelter camp'.contains(q)) {
+          matchesShelterCategory) {
         final distLabel = hasFix
             ? ' • ${_formatDistance(_metersBetween(_currentLocation, shelter.location))}'
             : '';
@@ -191,12 +236,17 @@ class _MapScreenState extends State<MapScreen> {
       }
     }
 
+    final matchesZoneCategory = _matchesCategoryKeyword(
+      q,
+      const ['risk', 'zone', 'zones', 'flood', 'floods'],
+    );
     for (final zone in MockData.riskZones) {
       final levelText = zone.level.name.toLowerCase();
+      final matchesLevel = q.length >= 2 && levelText.startsWith(q);
       if (zone.name.toLowerCase().contains(q) ||
           zone.advisory.toLowerCase().contains(q) ||
-          levelText.contains(q) ||
-          'risk zone flood'.contains(q)) {
+          matchesLevel ||
+          matchesZoneCategory) {
         final center = _zoneCenter(zone);
         final (fg, _, _, _, _) = RiskLevelBadge.resolve(context, zone.level);
         results.add(
@@ -216,7 +266,7 @@ class _MapScreenState extends State<MapScreen> {
       }
     }
 
-    for (final inc in state.incidents) {
+    for (final inc in state.visiblePublicIncidents) {
       if (inc.title.toLowerCase().contains(q) ||
           inc.area.toLowerCase().contains(q) ||
           inc.type.label.toLowerCase().contains(q)) {
@@ -314,6 +364,20 @@ class _MapScreenState extends State<MapScreen> {
       });
       if (launched == true || !mounted) return;
     } catch (_) {}
+
+    final travelMode = mode == 'Drive' ? 'driving' : 'walking';
+    final webUri = Uri.https('www.google.com', '/maps/dir/', {
+      'api': '1',
+      'destination':
+          '${shelter.location.latitude},${shelter.location.longitude}',
+      'travelmode': travelMode,
+    });
+    try {
+      if (await launchUrl(webUri, mode: LaunchMode.externalApplication)) {
+        return;
+      }
+    } catch (_) {}
+
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -703,7 +767,7 @@ class _MapScreenState extends State<MapScreen> {
         final visibleShelters = state.shelters
             .where((s) => q.isEmpty || s.name.toLowerCase().contains(q) || s.address.toLowerCase().contains(q))
             .toList();
-        final visibleIncidents = state.incidents
+        final visibleIncidents = state.visiblePublicIncidents
             .where(
               (i) =>
                   q.isEmpty ||
@@ -752,13 +816,11 @@ class _MapScreenState extends State<MapScreen> {
                       initialCenter: _currentLocation,
                       initialZoom: 13.8,
                       onTap: (_, point) {
+                        if (!_showRiskZones) return;
                         for (final z in MockData.riskZones) {
-                          if (_showRiskZones && z.points.isNotEmpty) {
-                            final dist = _metersBetween(point, z.points.first);
-                            if (dist < 650) {
-                              _openZoneSheet(z);
-                              return;
-                            }
+                          if (_isPointInPolygon(point, z.points)) {
+                            _openZoneSheet(z);
+                            return;
                           }
                         }
                       },

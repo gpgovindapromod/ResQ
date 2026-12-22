@@ -130,6 +130,8 @@ class LocationService extends ChangeNotifier {
     _hasPromptedSettings = false;
     _hasPromptedPermission = false;
     hasLiveFix = false;
+    permissionGranted = false;
+    serviceEnabled = true;
     accuracyMeters = null;
     locationName = 'Waiting for GPS...';
   }
@@ -208,8 +210,12 @@ class LocationService extends ChangeNotifier {
     required bool hasFix,
     LatLng? coordinates,
     String? name,
+    bool? permissionGranted,
+    bool? serviceEnabled,
   }) {
     hasLiveFix = hasFix;
+    if (permissionGranted != null) this.permissionGranted = permissionGranted;
+    if (serviceEnabled != null) this.serviceEnabled = serviceEnabled;
     if (coordinates != null) currentLatLng = coordinates;
     if (name != null) locationName = name;
     notifyListeners();

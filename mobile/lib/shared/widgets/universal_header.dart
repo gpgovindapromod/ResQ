@@ -33,6 +33,12 @@ class UniversalHeader extends StatelessWidget implements PreferredSizeWidget {
   void _showNotificationsModal(BuildContext context) {
     final theme = Theme.of(context);
     final loc = AppLocalizations.of(context);
+    final state = AppStateService.instance;
+    final visibleAlerts = MockData.alerts.where((alert) {
+      if (alert.severity == AlertSeverity.high) return state.emergencyAlerts;
+      if (alert.severity == AlertSeverity.medium) return state.nearbyAlerts;
+      return state.shelterUpdates || state.emergencyAlerts;
+    }).take(3).toList();
 
     showResqModalSheet<void>(
       context: context,
@@ -57,7 +63,16 @@ class UniversalHeader extends StatelessWidget implements PreferredSizeWidget {
             ),
             const Divider(),
             const SizedBox(height: AppTokens.s8),
-            ...MockData.alerts.take(3).map((alert) {
+            if (visibleAlerts.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppTokens.s12),
+                child: Text(
+                  loc.tr('Alert notifications are currently muted in Profile preferences.'),
+                  style: theme.textTheme.bodyMedium,
+                ),
+              )
+            else
+              ...visibleAlerts.map((alert) {
               final riskLevel = switch (alert.severity) {
                 AlertSeverity.high => RiskLevel.high,
                 AlertSeverity.medium => RiskLevel.medium,

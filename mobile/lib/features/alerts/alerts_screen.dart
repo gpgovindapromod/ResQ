@@ -20,6 +20,7 @@ class AlertsScreen extends StatefulWidget {
 class _AlertsScreenState extends State<AlertsScreen> {
   AlertSeverity? _selectedSeverity;
   String _query = '';
+  final TextEditingController _searchController = TextEditingController();
   late final ScrollController _scrollController;
   late final PaginatedListController<AlertNotice> _controller;
 
@@ -39,6 +40,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _scrollController
       ..removeListener(_onScroll)
       ..dispose();
@@ -95,9 +97,14 @@ class _AlertsScreenState extends State<AlertsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           ResqSearchField(
+                            controller: _searchController,
                             hintText: context.tr('Search alerts by area or keyword...'),
                             onChanged: (v) {
                               setState(() => _query = v);
+                              _reload();
+                            },
+                            onClear: () {
+                              setState(() => _query = '');
                               _reload();
                             },
                           ),
@@ -178,6 +185,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                               message: 'No alerts found for your selected severity or search.',
                               actionLabel: 'Clear Filters',
                               onAction: () {
+                                _searchController.clear();
                                 setState(() {
                                   _selectedSeverity = null;
                                   _query = '';

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/auth/rbac.dart';
 import '../../core/data/mock_data.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
@@ -129,7 +130,7 @@ class _HomeScreenState extends State<HomeScreen> {
               viewState: state.viewState,
               onResetState: () => state.setViewState(MockViewState.normal),
               emptyTitle: 'No regional updates',
-              emptyMessage: 'Pull down or restore mock data to view flood status.',
+              emptyMessage: 'Pull down to refresh and view flood status.',
               emptyIcon: Icons.water_drop_outlined,
               child: RefreshIndicator(
                 onRefresh: () => location.initOnAppStart(
@@ -207,7 +208,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         onOpenReport: widget.onOpenReport ?? () {},
                         onOpenSafety: () => _push(const SafetyGuidesScreen()),
                       ),
-                      if (state.role != UserRole.citizen) ...[
+                      if (state.authorizationSubject.effectiveRole != UserRole.citizen) ...[
                         const SizedBox(height: AppTokens.s16),
                         _buildRoleSpotlight(context, state),
                       ],
@@ -218,15 +219,40 @@ class _HomeScreenState extends State<HomeScreen> {
                         onAction: () => _push(const AlertsScreen()),
                       ),
                       const SizedBox(height: AppTokens.s8),
-                      ...MockData.alerts.take(2).map(
-                            (alert) => Padding(
-                              padding: const EdgeInsets.only(bottom: AppTokens.s12),
-                              child: _AlertPreviewCard(
-                                alert: alert,
-                                onTap: () => _push(const AlertsScreen()),
+                      ...() {
+                        final visibleAlerts = MockData.alerts.where((alert) {
+                          if (alert.severity == AlertSeverity.high) {
+                            return state.emergencyAlerts;
+                          }
+                          if (alert.severity == AlertSeverity.medium) {
+                            return state.nearbyAlerts;
+                          }
+                          return state.shelterUpdates || state.emergencyAlerts;
+                        }).take(2).toList();
+                        if (visibleAlerts.isEmpty) {
+                          return [
+                            ResqCard(
+                              onTap: () => _push(const AlertsScreen()),
+                              child: Text(
+                                loc.tr('Alert notifications are muted in Profile preferences. Tap to view all alerts.'),
+                                style: theme.textTheme.bodyMedium,
                               ),
                             ),
-                          ),
+                            const SizedBox(height: AppTokens.s12),
+                          ];
+                        }
+                        return visibleAlerts
+                            .map(
+                              (alert) => Padding(
+                                padding: const EdgeInsets.only(bottom: AppTokens.s12),
+                                child: _AlertPreviewCard(
+                                  alert: alert,
+                                  onTap: () => _push(const AlertsScreen()),
+                                ),
+                              ),
+                            )
+                            .toList();
+                      }(),
                       const SizedBox(height: AppTokens.s12),
                       SectionHeader(
                         title: loc.translate('nearby_shelters'),
@@ -263,107 +289,121 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildRoleSpotlight(BuildContext context, AppStateService state) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    switch (state.role) {
-      case UserRole.volunteer:
-        final nextTask = state.tasks.first;
-        return ResqCard(
-          backgroundColor: cs.primaryContainer,
-          onTap: () => _push(const VolunteerScreen()),
-          child: Row(
-            children: [
-              ResqSquircleIcon(
-                icon: Icons.volunteer_activism_rounded,
-                backgroundColor: cs.primary,
-                foregroundColor: cs.onPrimary,
+    final subject = state.authorizationSubject;
+    if (AuthorizationService.hasPermission(
+        subject, AppPermission.viewAuthorityDashboard)) {
+      final urgent = state.incidents
+          .where((i) => i.status == 'Urgent' || i.status == 'Pending Review')
+          .length;
+      return ResqCard(
+        backgroundColor: cs.primaryContainer,
+        onTap: () => _push(const AuthorityDashboardScreen()),
+        child: Row(
+          children: [
+            ResqSquircleIcon(
+              icon: Icons.admin_panel_settings_rounded,
+              backgroundColor: cs.primary,
+              foregroundColor: cs.onPrimary,
+            ),
+            const SizedBox(width: AppTokens.s12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.tr(subject.effectiveRole == UserRole.ngoRelief
+                        ? 'NGO Camp Operations'
+                        : 'KSDMA Incident Command'),
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(color: cs.onPrimaryContainer),
+                  ),
+                  Text(
+                    context.tr('$urgent priority incidents awaiting action'),
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: cs.onPrimaryContainer),
+                  ),
+                ],
               ),
-              const SizedBox(width: AppTokens.s12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.tr('Volunteer Dispatch Ready'),
-                      style: theme.textTheme.titleMedium?.copyWith(color: cs.onPrimaryContainer),
-                    ),
-                    Text(
-                      context.tr('Next task: ${nextTask.title} (${nextTask.area})'),
-                      style: theme.textTheme.bodySmall?.copyWith(color: cs.onPrimaryContainer),
-                    ),
-                  ],
-                ),
-              ),
-              const ResqTrailingArrow(),
-            ],
-          ),
-        );
-      case UserRole.ngoRelief:
-      case UserRole.authority:
-        final urgent = state.incidents.where((i) => i.status == 'Urgent' || i.status == 'Pending Review').length;
-        return ResqCard(
-          backgroundColor: cs.primaryContainer,
-          onTap: () => _push(const AuthorityDashboardScreen()),
-          child: Row(
-            children: [
-              ResqSquircleIcon(
-                icon: Icons.admin_panel_settings_rounded,
-                backgroundColor: cs.primary,
-                foregroundColor: cs.onPrimary,
-              ),
-              const SizedBox(width: AppTokens.s12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.tr(state.role == UserRole.ngoRelief ? 'NGO Camp Operations' : 'KSDMA Incident Command'),
-                      style: theme.textTheme.titleMedium?.copyWith(color: cs.onPrimaryContainer),
-                    ),
-                    Text(
-                      context.tr('$urgent priority incidents awaiting action'),
-                      style: theme.textTheme.bodySmall?.copyWith(color: cs.onPrimaryContainer),
-                    ),
-                  ],
-                ),
-              ),
-              const ResqTrailingArrow(),
-            ],
-          ),
-        );
-      case UserRole.donor:
-        final campaign = state.campaigns.first;
-        return ResqCard(
-          backgroundColor: cs.primaryContainer,
-          onTap: () => _push(const DonationsScreen()),
-          child: Row(
-            children: [
-              ResqSquircleIcon(
-                icon: Icons.favorite_rounded,
-                backgroundColor: cs.primary,
-                foregroundColor: cs.onPrimary,
-              ),
-              const SizedBox(width: AppTokens.s12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.tr('Featured Verified Relief Fund'),
-                      style: theme.textTheme.titleMedium?.copyWith(color: cs.onPrimaryContainer),
-                    ),
-                    Text(
-                      '${campaign.title} • Audited ${campaign.lastAuditDate}',
-                      style: theme.textTheme.bodySmall?.copyWith(color: cs.onPrimaryContainer),
-                    ),
-                  ],
-                ),
-              ),
-              const ResqTrailingArrow(),
-            ],
-          ),
-        );
-      case UserRole.citizen:
-        return const SizedBox.shrink();
+            ),
+            const ResqTrailingArrow(),
+          ],
+        ),
+      );
     }
+    if (AuthorizationService.hasPermission(
+        subject, AppPermission.viewVolunteerHub)) {
+      final nextTask = state.tasks.first;
+      return ResqCard(
+        backgroundColor: cs.primaryContainer,
+        onTap: () => _push(const VolunteerScreen()),
+        child: Row(
+          children: [
+            ResqSquircleIcon(
+              icon: Icons.volunteer_activism_rounded,
+              backgroundColor: cs.primary,
+              foregroundColor: cs.onPrimary,
+            ),
+            const SizedBox(width: AppTokens.s12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.tr('Volunteer Dispatch Ready'),
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(color: cs.onPrimaryContainer),
+                  ),
+                  Text(
+                    context.tr('Next task: ${nextTask.title} (${nextTask.area})'),
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: cs.onPrimaryContainer),
+                  ),
+                ],
+              ),
+            ),
+            const ResqTrailingArrow(),
+          ],
+        ),
+      );
+    }
+    if (subject.effectiveRole == UserRole.donor &&
+        AuthorizationService.hasPermission(
+            subject, AppPermission.viewDonationsPortal)) {
+      final campaign = state.campaigns.first;
+      return ResqCard(
+        backgroundColor: cs.primaryContainer,
+        onTap: () => _push(const DonationsScreen()),
+        child: Row(
+          children: [
+            ResqSquircleIcon(
+              icon: Icons.favorite_rounded,
+              backgroundColor: cs.primary,
+              foregroundColor: cs.onPrimary,
+            ),
+            const SizedBox(width: AppTokens.s12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.tr('Featured Verified Relief Fund'),
+                    style: theme.textTheme.titleMedium
+                        ?.copyWith(color: cs.onPrimaryContainer),
+                  ),
+                  Text(
+                    '${campaign.title} • Audited ${campaign.lastAuditDate}',
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: cs.onPrimaryContainer),
+                  ),
+                ],
+              ),
+            ),
+            const ResqTrailingArrow(),
+          ],
+        ),
+      );
+    }
+    return const SizedBox.shrink();
   }
 }
 

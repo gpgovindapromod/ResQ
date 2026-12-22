@@ -60,8 +60,8 @@ class AppLocalizations {
   static final RegExp _reKmMatch = RegExp(r'^([\d.]+)\s+km$');
   static final RegExp _reRaisedOf = RegExp(r'^(.+?)\s+raised of\s+(.+)$');
   static final RegExp _reDonorsCount = RegExp(r'^(\d+)\s+donors$');
-  static final RegExp _rePledgeBtn = RegExp(r'^Pledge\s+(.+?)\s+\(Mock\)$');
-  static final RegExp _reMockPledge = RegExp(r'^Mock pledge\s+(.+?)\s+recorded for\s+(.+)$');
+  static final RegExp _rePledgeBtn = RegExp(r'^Pledge\s+(.+)$');
+  static final RegExp _reMockPledge = RegExp(r'^Pledge of\s+(.+?)\s+recorded for\s+(.+)$');
   static final RegExp _reTaskAccepted = RegExp(r'^Task accepted:\s+(.+)$');
   static final RegExp _reDispatchedTo = RegExp(r'^Dispatched team to\s+(.+)$');
   static final RegExp _reAssignedTo = RegExp(r'^Assigned to:\s+(.+)$');
@@ -183,7 +183,7 @@ class AppLocalizations {
     if (donorsCount != null) return '${donorsCount.group(1)} ദാതാക്കൾ';
 
     final pledgeBtn = _rePledgeBtn.firstMatch(trimmed);
-    if (pledgeBtn != null) return '${pledgeBtn.group(1)} സംഭാവന ചെയ്യുക (മോക്ക്)';
+    if (pledgeBtn != null) return '${pledgeBtn.group(1)} സംഭാവന ചെയ്യുക';
 
     final mockPledge = _reMockPledge.firstMatch(trimmed);
     if (mockPledge != null) {
@@ -573,7 +573,7 @@ class AppLocalizations {
     'Live Layers': 'തത്സമയ ലെയറുകൾ',
     'Risk zones, shelters & blocked roads': 'അപകട മേഖലകൾ, ക്യാമ്പുകൾ & അടച്ച റോഡുകൾ',
     'No regional updates': 'പ്രാദേശിക വിവരങ്ങൾ ലഭ്യമല്ല',
-    'Pull down or restore mock data to view flood status.':
+    'Pull down to refresh and view flood status.':
         'പ്രളയ വിവരങ്ങൾ കാണാൻ താഴേക്ക് വലിക്കുക അല്ലെങ്കിൽ ഡാറ്റ പുനഃസ്ഥാപിക്കുക.',
     'Kollam — Ashtamudi Basin': 'കൊല്ലം — അഷ്ടമുടി തടം',
     'Kollam – Ashtamudi Basin': 'കൊല്ലം – അഷ്ടമുടി തടം',
@@ -615,6 +615,34 @@ class AppLocalizations {
     // SOS & Status Badges
     'Emergency SOS': 'അടിയന്തര SOS',
     'Confirm & Broadcast SOS Now': 'ഇപ്പോൾ SOS സന്ദേശം അയയ്ക്കുക',
+    'Sending SOS...': 'SOS അയയ്ക്കുന്നു...',
+    'Your SOS Status': 'നിങ്ങളുടെ SOS നില',
+    'Emergency Type': 'അടിയന്തര വിഭാഗം',
+    'Emergency Details (Optional)': 'അടിയന്തര വിവരങ്ങൾ (ഐച്ഛികം)',
+    'People trapped, water level, injuries...': 'കുടുങ്ങിയവർ, ജലനിരപ്പ്, പരിക്കുകൾ...',
+    'Not sent — waiting for connection': 'അയച്ചിട്ടില്ല — കണക്ഷനായി കാത്തിരിക്കുന്നു',
+    'Sending SOS to emergency desk...': 'കൺട്രോൾ റൂമിലേക്ക് SOS അയയ്ക്കുന്നു...',
+    'Sign in required to send cloud SOS': 'ക്ലൗഡ് SOS അയയ്ക്കാൻ ലോഗിൻ ചെയ്യുക',
+    'SOS blocked by server': 'സെർവർ SOS തടഞ്ഞു',
+    'Open — Awaiting Authority': 'തുറന്നിരിക്കുന്നു — അധികാരിയുടെ നടപടി കാത്തിരിക്കുന്നു',
+    'Acknowledged by Authority': 'അധികാരി സ്ഥിരീകരിച്ചു',
+    'Rescue Team Dispatched': 'രക്ഷാപ്രവർത്തക സംഘത്തെ അയച്ചു',
+    'Rescue In Progress': 'രക്ഷാപ്രവർത്തനം പുരോഗമിക്കുന്നു',
+    'Resolved': 'പരിഹരിച്ചു',
+    'Cancelled': 'റദ്ദാക്കി',
+    'Rescue Needed': 'രക്ഷാപ്രവർത്തനം ആവശ്യമാണ്',
+    'Trapped by Flood': 'വെള്ളപ്പൊക്കത്തിൽ കുടുങ്ങി',
+    'Medical Emergency': 'മെഡിക്കൽ അടിയന്തരാവസ്ഥ',
+    'Building Collapse': 'കെട്ടിടം തകർന്നു',
+    'Fire Hazard': 'തീപിടുത്തം',
+    'Other Emergency': 'മറ്റ് അടിയന്തരാവസ്ഥ',
+    'Go Online & Retry': 'ഓൺലൈനാക്കി വീണ്ടും ശ്രമിക്കുക',
+    'Retry Now': 'ഇപ്പോൾ വീണ്ടും ശ്രമിക്കുക',
+    'Refresh Status': 'നില പുതുക്കുക',
+    'Cancel SOS': 'SOS റദ്ദാക്കുക',
+    'Responder': 'രക്ഷാപ്രവർത്തകൻ',
+    'Note': 'കുറിപ്പ്',
+    'Live': 'തത്സമയം',
     'Share Live GPS': 'തത്സമയ GPS പങ്കിടുക',
     'GPS Shared': 'GPS പങ്കിട്ടു',
     'Alert Family (3)': 'കുടുംബത്തെ അറിയിക്കുക (3)',
@@ -624,8 +652,16 @@ class AppLocalizations {
     'Go Online': 'ഓൺലൈനിലേക്ക്',
     'Sync': 'സിങ്ക്',
     'Verified': 'സ്ഥിരീകരിച്ചത്',
+    'Rejected': 'നിരസിച്ചു',
     'Community': 'കമ്മ്യൂണിറ്റി',
     'Unverified': 'സ്ഥിരീകരിക്കാത്തത്',
+    'Your Submitted & Queued Reports': 'നിങ്ങളുടെ സമർപ്പിച്ച & കാത്തിരിക്കുന്ന റിപ്പോർട്ടുകൾ',
+    'Report Submitted (Pending Review)': 'റിപ്പോർട്ട് സമർപ്പിച്ചു (പരിശോധനയിൽ)',
+    'Retry Upload': 'വീണ്ടും അപ്‌ലോഡ് ചെയ്യുക',
+    'Submitted': 'സമർപ്പിച്ചു',
+    'UnderReview': 'പരിശോധനയിൽ',
+    'Dispatched': 'ടീം അയച്ചു',
+    'Assigned': 'നിയോഗിച്ചത്',
 
     // Map & Navigation
     'Nearest open camp': 'അടുത്തുള്ള തുറന്ന ക്യാമ്പ്',
@@ -764,7 +800,7 @@ class AppLocalizations {
 
     // Shelters
     'No shelters loaded': 'ക്യാമ്പുകൾ ലോഡ് ചെയ്തിട്ടില്ല',
-    'Refresh or restore mock relief camp directory.': 'ക്യാമ്പ് പട്ടിക പുതുക്കുക.',
+    'Refresh to view the relief camp directory.': 'ക്യാമ്പ് പട്ടിക പുതുക്കുക.',
     'No matching relief camps': 'സമാന ദുരിതാശ്വാസ ക്യാമ്പുകളില്ല',
     'Try clearing filters or searching another area in Kollam.': 'ഫിൽട്ടറുകൾ മാറ്റുക അല്ലെങ്കിൽ കൊല്ലത്തെ മറ്റൊരു സ്ഥലം തിരയുക.',
     'Reset Filters': 'ഫിൽട്ടറുകൾ പുനഃസജ്ജമാക്കുക',

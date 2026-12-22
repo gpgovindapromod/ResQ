@@ -68,7 +68,7 @@ class AppConfig {
     const timeoutMs = int.fromEnvironment('REQUEST_TIMEOUT_MS', defaultValue: 10000);
     const liveTiles = bool.fromEnvironment('ENABLE_LIVE_MAP_TILES', defaultValue: true);
     const analytics = bool.fromEnvironment('ENABLE_ANALYTICS', defaultValue: false);
-    const realtime = bool.fromEnvironment('ENABLE_REALTIME', defaultValue: false);
+    const realtime = bool.fromEnvironment('ENABLE_REALTIME', defaultValue: true);
     const push = bool.fromEnvironment('ENABLE_PUSH_NOTIFICATIONS', defaultValue: false);
     const subs = bool.fromEnvironment('ENABLE_SUBSCRIPTIONS', defaultValue: false);
 

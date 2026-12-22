@@ -23,6 +23,8 @@ class ShelterCard extends StatelessWidget {
       ShelterAvailability.open => (RiskLevel.low, 'OPEN'),
       ShelterAvailability.fillingFast => (RiskLevel.medium, 'FILLING FAST'),
       ShelterAvailability.full => (RiskLevel.high, 'FULL'),
+      ShelterAvailability.closed => (RiskLevel.high, 'CLOSED'),
+      ShelterAvailability.standby => (RiskLevel.medium, 'STANDBY'),
     };
   }
 

@@ -85,7 +85,12 @@ class LocalShelterRepository implements ShelterRepository {
       final km = dist.as(LengthUnit.Meter, activeLoc, s.location) / 1000.0;
       return s.copyWith(distanceKm: km, distanceText: '${km.toStringAsFixed(1)} km');
     }).where((s) {
-      if (onlyAvailable && s.availability == ShelterAvailability.full) return false;
+      if (onlyAvailable &&
+          (s.availability == ShelterAvailability.full ||
+              s.availability == ShelterAvailability.closed ||
+              s.availability == ShelterAvailability.standby)) {
+        return false;
+      }
       if (medicalOnly && !s.hasMedical) return false;
       if (petsOnly && !s.petsAllowed) return false;
       if (q.isEmpty) return true;

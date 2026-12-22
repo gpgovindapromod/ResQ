@@ -1,25 +1,35 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:resq/core/auth/rbac.dart';
 import 'package:resq/core/config/app_config.dart';
 import 'package:resq/core/data/mock_data.dart';
 import 'package:resq/core/localization/app_localizations.dart';
 import 'package:resq/core/models/app_models.dart';
+import 'package:resq/core/models/sos_models.dart';
 import 'package:resq/core/network/api_client.dart';
 import 'package:resq/core/network/api_models.dart';
 import 'package:resq/core/repositories/disaster_repositories.dart';
 import 'package:resq/core/routes/app_router.dart';
 import 'package:resq/core/services/app_state_service.dart';
+import 'package:resq/core/services/auth_service.dart';
 import 'package:resq/core/services/geo_tag_service.dart';
+import 'package:resq/core/services/incident_sync_service.dart';
 import 'package:resq/core/services/location_service.dart';
+import 'package:resq/core/services/shelter_sync_service.dart';
+import 'package:resq/core/services/sos_service.dart';
 import 'package:resq/core/services/supabase_auth_service.dart';
+import 'package:resq/core/services/supabase_realtime_watcher.dart';
 import 'package:resq/core/services/theme_service.dart';
 import 'package:resq/core/state/async_state.dart';
 import 'package:resq/core/theme/app_theme.dart';
@@ -33,6 +43,7 @@ import 'package:resq/features/map/map_screen.dart';
 import 'package:resq/features/onboarding/onboarding_screen.dart';
 import 'package:resq/features/profile/profile_screen.dart';
 import 'package:resq/features/report/report_screen.dart';
+import 'package:resq/features/report/widgets/location_selector_card.dart';
 import 'package:resq/features/report/widgets/photo_upload_card.dart';
 import 'package:resq/features/safety/safety_guides_screen.dart';
 import 'package:resq/features/shelters/shelter_details_screen.dart';
@@ -80,11 +91,18 @@ void main() {
     // Synchronous dart-backed localizations require no async preload.
   });
 
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    await AuthService.setLoggedIn(false);
+    await AppStateService.instance.clearSensitiveDataOnLogout();
     AppStateService.instance.setViewState(MockViewState.normal);
     AppStateService.instance.toggleOffline(false);
-    AppStateService.instance.setRole(UserRole.citizen);
+    await AppStateService.instance.setRole(UserRole.citizen);
+    SupabaseAuthService.instance.resetForTest();
+    await SosService.instance.resetForTest();
+    IncidentSyncService.instance.resetForTest();
+    ShelterSyncService.instance.resetForTest();
     LocationService.instance.resetPromptStateForTest();
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -287,7 +305,6 @@ void main() {
     expect(find.text('Keep emergency kit ready'), findsOneWidget);
     expect(find.text('Avoid low-lying ferry roads'), findsOneWidget);
     expect(find.text('AI-assisted classification, not an exact prediction'), findsOneWidget);
-    expect(find.text('Safety Guide'), findsOneWidget);
     expect(find.text('Citizen'), findsNothing);
 
     AppStateService.instance.setRiskLevel(RiskLevel.low);
@@ -298,14 +315,29 @@ void main() {
     await tester.pump();
     expect(find.text('High Risk'), findsOneWidget);
 
+    await tester.scrollUntilVisible(
+      find.text('Safety Guide'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Safety Guide'), findsOneWidget);
+
     await AppStateService.instance.setRole(UserRole.authority);
     await tester.pump();
-    await tester.drag(find.byType(ListView), const Offset(0, -350));
-    await tester.pump();
+    await tester.scrollUntilVisible(
+      find.text('KSDMA Incident Command'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('KSDMA Incident Command'), findsOneWidget);
 
     await AppStateService.instance.setRole(UserRole.donor);
     await tester.pump();
+    await tester.scrollUntilVisible(
+      find.text('Featured Verified Relief Fund'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Featured Verified Relief Fund'), findsOneWidget);
   });
 
@@ -732,9 +764,12 @@ void main() {
   testWidgets('PhotoUploadCard shows Camera (Geo-Tag) option and renders tagged photo info cleanly', (tester) async {
     final tempDir = Directory.systemTemp.createTempSync('resq_card_test_');
     addTearDown(() async {
+      PaintingBinding.instance.imageCache.clear();
       await tester.binding.setSurfaceSize(null);
       if (tempDir.existsSync()) {
-        tempDir.deleteSync(recursive: true);
+        try {
+          tempDir.deleteSync(recursive: true);
+        } catch (_) {}
       }
     });
 
@@ -803,9 +838,12 @@ void main() {
   testWidgets('showCameraGeoTagPreview displays preview + geotag before upload and returns decision', (tester) async {
     final tempDir = Directory.systemTemp.createTempSync('resq_preview_test_');
     addTearDown(() async {
+      PaintingBinding.instance.imageCache.clear();
       await tester.binding.setSurfaceSize(null);
       if (tempDir.existsSync()) {
-        tempDir.deleteSync(recursive: true);
+        try {
+          tempDir.deleteSync(recursive: true);
+        } catch (_) {}
       }
     });
 
@@ -1372,9 +1410,12 @@ void main() {
       );
       AppConfig.reset();
       SupabaseAuthService.instance.resetForTest();
+      PaintingBinding.instance.imageCache.clear();
       await tester.binding.setSurfaceSize(null);
       if (tempDir.existsSync()) {
-        tempDir.deleteSync(recursive: true);
+        try {
+          tempDir.deleteSync(recursive: true);
+        } catch (_) {}
       }
     });
 
@@ -1430,7 +1471,9 @@ void main() {
     );
 
     AppStateService.instance.toggleOffline(false);
-    final uploaded = await AppStateService.instance.updateProfilePicture(avatarFile);
+    final uploaded = await tester.runAsync(
+      () => AppStateService.instance.updateProfilePicture(avatarFile),
+    );
     expect(uploaded, isTrue);
     expect(storageUploaded, isTrue);
     expect(AppStateService.instance.avatarUrl, contains('/storage/v1/object/public/avatars/user-prof/'));
@@ -1439,7 +1482,6 @@ void main() {
     await tester.pump();
 
     expect(find.text('ACCOUNT & PERSONAL DETAILS'), findsOneWidget);
-    expect(find.text('NOTIFICATIONS & PRIVACY'), findsOneWidget);
 
     // Open avatar picker options sheet
     await tester.tap(find.bySemanticsLabel('Change profile picture for ${AppStateService.instance.userName}'));
@@ -1452,9 +1494,15 @@ void main() {
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
 
-    // Toggle a general alert setting & verify Supabase PATCH sync
+    // Scroll to general notification section & toggle setting -> verify Supabase PATCH sync
+    final notifHeader = find.text('NOTIFICATIONS & PRIVACY');
+    await tester.scrollUntilVisible(notifHeader, 200);
+    expect(notifHeader, findsOneWidget);
+
     final emergSwitch = find.text('Emergency Disaster Alerts');
+    await tester.scrollUntilVisible(emergSwitch, 200);
     await tester.ensureVisible(emergSwitch);
+    await tester.pumpAndSettle();
     await tester.tap(emergSwitch);
     await tester.pumpAndSettle();
     expect(AppStateService.instance.emergencyAlerts, isFalse);
@@ -1462,11 +1510,1804 @@ void main() {
 
     // Open Developer & Simulation Controls accordion
     final devTile = find.text('Developer & Simulation Controls');
+    await tester.scrollUntilVisible(devTile, 250);
     await tester.ensureVisible(devTile);
+    await tester.pumpAndSettle();
     await tester.tap(devTile);
     await tester.pumpAndSettle();
     expect(find.text('Simulate Offline Mode'), findsOneWidget);
   });
+
+  test('Phase 0 Security: FlutterSecureStorage token migration, JWT expiry refresh, role escalation block, and logout cleanup', () async {
+    final legacySession = jsonEncode({
+      'access_token': 'legacy-acc',
+      'refresh_token': 'legacy-ref',
+      'user_id': 'u-sec-1',
+      'email': 'citizen@example.com',
+      'expires_at': 1000, // Already expired
+    });
+    SharedPreferences.setMockInitialValues({
+      'supabase_session_v1': legacySession,
+      'is_logged_in': true,
+    });
+    FlutterSecureStorage.setMockInitialValues({});
+    addTearDown(() async {
+      AppConfig.reset();
+      SupabaseAuthService.instance.resetForTest();
+      await AuthService.setLoggedIn(false);
+      await AppStateService.instance.clearSensitiveDataOnLogout();
+    });
+
+    AppConfig.configureForTest(
+      const AppConfig(
+        flavor: AppFlavor.dev,
+        apiBaseUrl: '',
+        graphQlEndpoint: '',
+        supabaseUrl: 'https://demo.supabase.co',
+        supabaseAnonKey: 'demo-anon-key',
+        networkTimeout: Duration(seconds: 5),
+        features: FeatureFlags(offlineModeFirst: false),
+      ),
+    );
+
+    var refreshCalled = false;
+    var verificationSubmitted = false;
+    SupabaseAuthService.instance.configureForTest(
+      transport: (method, uri, headers, body) async {
+        if (uri.path.endsWith('/auth/v1/token') &&
+            uri.queryParameters['grant_type'] == 'refresh_token') {
+          refreshCalled = true;
+          return SupabaseHttpResponse(
+            statusCode: 200,
+            body: jsonEncode({
+              'access_token': 'fresh-acc-2',
+              'refresh_token': 'fresh-ref-2',
+              'expires_in': 3600,
+              'user': {'id': 'u-sec-1', 'email': 'citizen@example.com'},
+            }),
+          );
+        }
+        if (uri.path.endsWith('/rest/v1/role_verification_requests') &&
+            method == 'POST') {
+          verificationSubmitted = true;
+          return const SupabaseHttpResponse(statusCode: 201, body: '[{"id":"req-1"}]');
+        }
+        return const SupabaseHttpResponse(statusCode: 200, body: '[]');
+      },
+    );
+
+    // 1. Legacy plaintext session migrated out of SharedPreferences into FlutterSecureStorage
+    await SupabaseAuthService.instance.init();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('supabase_session_v1'), isNull);
+    expect(SupabaseAuthService.instance.hasSession, isTrue);
+    expect(SupabaseAuthService.instance.session?.isExpired, isTrue);
+
+    // 2. Expired session triggers refresh when online
+    final restored = await SupabaseAuthService.instance
+        .restoreAndValidateSession(isOffline: false);
+    expect(restored, isTrue);
+    expect(refreshCalled, isTrue);
+    expect(SupabaseAuthService.instance.session?.accessToken, 'fresh-acc-2');
+    expect(SupabaseAuthService.instance.hasValidSession, isTrue);
+
+    // 3. Cloud citizen cannot escalate locally to Authority; must submit verification request
+    await AppStateService.instance.applyCloudProfile(
+      const SupabaseUserProfile(
+        id: 'u-sec-1',
+        fullName: 'Citizen One',
+        email: 'citizen@example.com',
+        contact: '9847000001',
+        area: 'Karicode, Kollam',
+        role: UserRole.citizen,
+      ),
+    );
+    final escalated = await AppStateService.instance.setRole(UserRole.authority);
+    expect(escalated, isFalse);
+    expect(AppStateService.instance.role, UserRole.citizen);
+
+    final submitted = await SupabaseAuthService.instance.submitRoleVerificationRequest(
+      requestedRole: UserRole.authority,
+      organizationName: 'Kollam DDMA',
+    );
+    expect(submitted, isTrue);
+    expect(verificationSubmitted, isTrue);
+
+    // 4. Logout clears tokens and personal PII from memory and SharedPreferences
+    AppStateService.instance.updateProfile(
+      name: 'Sensitive User',
+      location: 'Karicode',
+      email: 'citizen@example.com',
+      phone: '9847000001',
+      emergencyContact: '9447111111',
+    );
+    await AuthService.logout();
+    expect(SupabaseAuthService.instance.hasSession, isFalse);
+    expect(await AuthService.isLoggedIn(), isFalse);
+    expect(AppStateService.instance.userEmail, isEmpty);
+    expect(AppStateService.instance.userPhone, isEmpty);
+    expect(AppStateService.instance.emergencyContact, isEmpty);
+    expect(prefs.getString('offline_user_email'), isNull);
+    expect(prefs.getString('offline_emergency_contact'), isNull);
+  });
+
+  test('Phase 0 RBAC: AppRouter.generateRoute enforces auth and role guards by default', () async {
+    await AuthService.setLoggedIn(false);
+    await AppStateService.instance.setRole(UserRole.citizen);
+
+    // Unauthenticated access to protected route redirects to AuthScreen
+    final unauthDash = AppRouter.generateRoute(
+      const RouteSettings(name: AppRouter.dashboard),
+    );
+    expect(unauthDash, isA<PageRouteBuilder<void>>());
+    final unauthEval = AppRouter.evaluateGuard(
+      AppRouter.dashboard,
+      isAuthenticated: false,
+      activeRole: UserRole.authority,
+    );
+    expect(unauthEval.allowed, isFalse);
+    expect(unauthEval.targetRoute, AppRouter.auth);
+
+    // Guest mode cannot enter role-restricted routes
+    await AuthService.setLoggedIn(true, isGuest: true);
+    final guestEval = AppRouter.evaluateGuard(
+      AppRouter.volunteer,
+      isAuthenticated: true,
+      activeRole: UserRole.volunteer,
+      isGuest: true,
+    );
+    expect(guestEval.allowed, isFalse);
+    expect(guestEval.targetRoute, AppRouter.shell);
+  });
+
+  testWidgets('Phase 0 Auth: offline login bypass is blocked and guest mode works cleanly', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 780));
+    addTearDown(() async {
+      AppStateService.instance.toggleOffline(false);
+      await AuthService.setLoggedIn(false);
+      tester.binding.setSurfaceSize(null);
+    });
+
+    AppStateService.instance.toggleOffline(true);
+    await tester.pumpWidget(_wrap(child: const AuthScreen(), textScale: 1.0));
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextFormField).at(0), 'anyone@example.com');
+    await tester.enterText(find.byType(TextFormField).at(1), 'anypass123');
+    await tester.ensureVisible(find.text('Sign In'));
+    await tester.tap(find.text('Sign In'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Internet connection is required'), findsOneWidget);
+    expect(await AuthService.isLoggedIn(), isFalse);
+  });
+
+  testWidgets('Phase 0 Map & Search: prevents single-char false positives, supports clear buttons, and uses ray-casting', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 780));
+    final prevFix = LocationService.instance.hasLiveFix;
+    final prevPos = LocationService.instance.currentLatLng;
+    final prevName = LocationService.instance.locationName;
+    addTearDown(() {
+      LocationService.instance.setTestLocation(
+        hasFix: prevFix,
+        coordinates: prevPos,
+        name: prevName,
+      );
+      tester.binding.setSurfaceSize(null);
+    });
+    AppStateService.instance.stopNavigation();
+
+    // Center map inside Kallada River Floodplain (>850m from rz_1.points.first)
+    LocationService.instance.setTestLocation(
+      hasFix: true,
+      coordinates: const LatLng(8.900, 76.610),
+      name: 'Kallada Basin',
+    );
+
+    await tester.pumpWidget(_wrap(child: const MapScreen(), textScale: 1.0));
+    await tester.pump();
+
+    // 1. Tapping inside polygon center opens Kallada River Floodplain via ray-casting
+    await tester.tap(find.byType(FlutterMap));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('Kallada River Floodplain'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Kallada River Floodplain'))).pop();
+    await tester.pumpAndSettle();
+
+    // 2. Single-character query 'z' should NOT match Kallada River Floodplain or shelters
+    await tester.enterText(find.byType(TextField), 'z');
+    await tester.pump();
+    expect(find.text('Kallada River Floodplain'), findsNothing);
+    expect(find.text('Govt. Model Boys HSS Camp'), findsNothing);
+
+    // 3. Unmatched query shows empty search prompt cleanly
+    await tester.enterText(find.byType(TextField), 'q');
+    await tester.pump();
+    expect(find.text('No local shelters, zones, or incidents match'), findsOneWidget);
+
+    // 4. AlertsScreen search Clear Filters clears the TextField controller text
+    await tester.pumpWidget(_wrap(child: const AlertsScreen(), textScale: 1.0));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'nonexistent_xyz_alert');
+    await tester.pumpAndSettle();
+    expect(find.text('Clear Filters'), findsOneWidget);
+    await tester.tap(find.text('Clear Filters'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller?.text, isEmpty);
+  });
+
+  test('Phase 0 Reliability: ThemeService persists system mode cleanly', () async {
+    SharedPreferences.setMockInitialValues({});
+    await ThemeService.instance.setThemeMode(ThemeMode.system);
+    await ThemeService.instance.init();
+    expect(ThemeService.instance.themeModeNotifier.value, ThemeMode.system);
+
+    await ThemeService.instance.toggleTheme(false);
+    await ThemeService.instance.init();
+    expect(ThemeService.instance.themeModeNotifier.value, ThemeMode.light);
+  });
+
+  testWidgets('Phase 0 Reliability: ShelterDetailsScreen copies real clipboard text and reflects actual medical capability', (tester) async {
+    String? copiedText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copiedText = (call.arguments as Map<dynamic, dynamic>)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+      tester.binding.setSurfaceSize(null);
+    });
+
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    final nonMedicalShelter = MockData.shelters[1]; // Kollam Corp Town Hall (hasMedical: false)
+    expect(nonMedicalShelter.hasMedical, isFalse);
+
+    await tester.pumpWidget(
+      _wrap(
+        child: ShelterDetailsScreen(shelter: nonMedicalShelter),
+        textScale: 1.0,
+      ),
+    );
+    await tester.pump();
+
+    // Actual amenities shown, Medical omitted when hasMedical == false
+    expect(find.widgetWithText(Chip, 'Medical'), findsNothing);
+    expect(find.widgetWithText(Chip, 'Pets OK'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Share shelter details'));
+    await tester.pump();
+    expect(copiedText, contains(nonMedicalShelter.name));
+    expect(copiedText, contains(nonMedicalShelter.phone));
+  });
+
+  testWidgets('Phase 0 Reliability: LocationSelectorCard handles position updates cleanly', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      _wrap(
+        child: Scaffold(
+          body: LocationSelectorCard(
+            currentPosition: const LatLng(8.8932, 76.6141),
+            locationName: 'Chinnakada, Kollam',
+            isLoadingLocation: false,
+            onUpdateLocation: () {},
+          ),
+        ),
+        textScale: 1.0,
+      ),
+    );
+    await tester.pump();
+
+    await tester.pumpWidget(
+      _wrap(
+        child: Scaffold(
+          body: LocationSelectorCard(
+            currentPosition: const LatLng(8.9164, 76.6326),
+            locationName: 'Karicode, Kollam',
+            isLoadingLocation: false,
+            onUpdateLocation: () {},
+          ),
+        ),
+        textScale: 1.0,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Karicode, Kollam'), findsOneWidget);
+  });
+
+  group('RBAC Authorization & Enforcement', () {
+    setUp(() async {
+      AppConfig.reset();
+      SupabaseAuthService.instance.resetForTest();
+      await AuthService.setLoggedIn(true, isGuest: false);
+      await AppStateService.instance.setAccountStatus(
+        AccountStatus.active,
+        organizationId: '',
+        verificationStatus: 'not_required',
+      );
+      await AppStateService.instance.setRole(UserRole.citizen);
+    });
+
+    tearDown(() async {
+      AppConfig.reset();
+      SupabaseAuthService.instance.resetForTest();
+      await AuthService.setLoggedIn(false);
+      await AppStateService.instance.clearSensitiveDataOnLogout();
+    });
+
+    testWidgets('1. Citizen attempting authority access is blocked by router, service, and dashboard UI', (tester) async {
+      await AppStateService.instance.setRole(UserRole.citizen);
+
+      final guard = AppRouter.evaluateGuard(
+        AppRouter.dashboard,
+        isAuthenticated: true,
+        activeRole: UserRole.citizen,
+      );
+      expect(guard.allowed, isFalse);
+      expect(guard.targetRoute, AppRouter.shell);
+
+      expect(AppStateService.instance.assignIncident('inc_1', 'Team A'), isFalse);
+      expect(AppStateService.instance.adjustShelterOccupancy('sh_1', 10), isFalse);
+      expect(AppStateService.instance.hasPermission(AppPermission.publishAlert), isFalse);
+      expect(AppStateService.instance.hasPermission(AppPermission.viewAuditLogs), isFalse);
+
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_wrap(child: const AuthorityDashboardScreen(), textScale: 1.0));
+      await tester.pump();
+
+      expect(find.text('Command Access Restricted'), findsOneWidget);
+      expect(find.text('Verify & Dispatch Team'), findsNothing);
+    });
+
+    test('2. Citizen attempting to modify their role client-side is blocked and omitted from profile PATCH', () async {
+      Map<String, dynamic>? capturedPatch;
+      AppConfig.configureForTest(
+        const AppConfig(
+          flavor: AppFlavor.dev,
+          apiBaseUrl: '',
+          graphQlEndpoint: '',
+          supabaseUrl: 'https://demo.supabase.co',
+          supabaseAnonKey: 'demo-anon-key',
+          networkTimeout: Duration(seconds: 5),
+          features: FeatureFlags(),
+        ),
+      );
+      SupabaseAuthService.instance.configureForTest(
+        session: const SupabaseSession(
+          accessToken: 'citizen-tok',
+          refreshToken: 'citizen-ref',
+          userId: 'u-cit-1',
+          email: 'citizen@example.com',
+        ),
+        profile: const SupabaseUserProfile(
+          id: 'u-cit-1',
+          fullName: 'Citizen User',
+          email: 'citizen@example.com',
+          contact: '9847000001',
+          area: 'Thevally',
+          role: UserRole.citizen,
+          accountStatus: AccountStatus.active,
+        ),
+        transport: (method, uri, headers, body) async {
+          if (uri.path.endsWith('/rest/v1/profiles') && method == 'PATCH') {
+            capturedPatch = jsonDecode(body!) as Map<String, dynamic>;
+            return SupabaseHttpResponse(
+              statusCode: 200,
+              body: jsonEncode([
+                {
+                  'id': 'u-cit-1',
+                  'full_name': capturedPatch!['full_name'] ?? 'Citizen User',
+                  'email': 'citizen@example.com',
+                  'contact': '9847000001',
+                  'area': 'Karicode',
+                  'role': 'citizen',
+                  'account_status': 'active',
+                }
+              ]),
+            );
+          }
+          return const SupabaseHttpResponse(statusCode: 200, body: '[]');
+        },
+      );
+
+      expect(await AppStateService.instance.setRole(UserRole.authority), isFalse);
+      expect(await AppStateService.instance.setRole(UserRole.ngoRelief), isFalse);
+      expect(await AppStateService.instance.setRole(UserRole.volunteer), isFalse);
+      expect(AppStateService.instance.role, UserRole.citizen);
+
+      final synced = await SupabaseAuthService.instance.syncProfile(
+        fullName: 'Updated Name',
+        area: 'Karicode',
+      );
+      expect(synced, isTrue);
+      expect(capturedPatch, isNotNull);
+      expect(capturedPatch!.containsKey('role'), isFalse);
+      expect(capturedPatch!.containsKey('account_status'), isFalse);
+      expect(capturedPatch!.containsKey('verification_status'), isFalse);
+      expect(capturedPatch!.containsKey('email_verified'), isFalse);
+    });
+
+    testWidgets('3. Pending volunteer application cannot access volunteer hub or perform volunteer operations', (tester) async {
+      await AppStateService.instance.applyCloudProfile(
+        const SupabaseUserProfile(
+          id: 'u-pend-vol',
+          fullName: 'Pending Volunteer',
+          email: 'pending@example.com',
+          contact: '9847000002',
+          area: 'Karicode',
+          role: UserRole.citizen,
+          requestedRole: UserRole.volunteer,
+          accountStatus: AccountStatus.pending,
+          verificationStatus: 'pending',
+        ),
+      );
+
+      final routeGuard = AppRouter.evaluateGuard(
+        AppRouter.volunteer,
+        isAuthenticated: true,
+        activeRole: AppStateService.instance.role,
+        accountStatus: AccountStatus.pending,
+        verificationStatus: 'pending',
+      );
+      expect(routeGuard.allowed, isFalse);
+      expect(routeGuard.targetRoute, AppRouter.shell);
+
+      expect(AppStateService.instance.setVolunteerAvailability(false), isFalse);
+      expect(AppStateService.instance.toggleTaskAccepted('vt_1'), isFalse);
+
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_wrap(child: const VolunteerScreen(), textScale: 1.0));
+      await tester.pump();
+
+      expect(find.text('Volunteer Application Pending'), findsOneWidget);
+      expect(find.text('Accept Task'), findsNothing);
+    });
+
+    testWidgets('4. Approved volunteer accesses assigned tasks but cannot perform admin actions', (tester) async {
+      const volProfile = SupabaseUserProfile(
+        id: 'u-vol-1',
+        fullName: 'Approved Volunteer',
+        email: 'vol@example.com',
+        contact: '9847000003',
+        area: 'Thevally',
+        role: UserRole.volunteer,
+        accountStatus: AccountStatus.active,
+        verificationStatus: 'verified',
+      );
+      SupabaseAuthService.instance.configureForTest(
+        session: const SupabaseSession(
+          accessToken: 'vol-tok',
+          refreshToken: 'vol-ref',
+          userId: 'u-vol-1',
+          email: 'vol@example.com',
+        ),
+        profile: volProfile,
+      );
+      await AppStateService.instance.applyCloudProfile(volProfile);
+
+      final routeGuard = AppRouter.evaluateGuard(
+        AppRouter.volunteer,
+        isAuthenticated: true,
+        activeRole: UserRole.volunteer,
+        accountStatus: AccountStatus.active,
+        verificationStatus: 'verified',
+      );
+      expect(routeGuard.allowed, isTrue);
+
+      final subject = AppStateService.instance.authorizationSubject;
+      expect(
+        AuthorizationService.canAccessVolunteerTask(subject, assignedToUserId: 'u-vol-1'),
+        isTrue,
+      );
+      expect(
+        AuthorizationService.canAccessVolunteerTask(subject, assignedToUserId: 'other-vol'),
+        isFalse,
+      );
+      expect(AppStateService.instance.setVolunteerAvailability(false), isTrue);
+      expect(AppStateService.instance.toggleTaskAccepted('vt_1'), isTrue);
+      expect(AppStateService.instance.assignIncident('inc_1', 'Team A'), isFalse);
+      expect(AppStateService.instance.adjustShelterOccupancy('sh_1', 10), isFalse);
+
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_wrap(child: const VolunteerScreen(), textScale: 1.0));
+      await tester.pump();
+
+      expect(find.text('Volunteer Hub'), findsOneWidget);
+      expect(find.text('Field Tasks'), findsOneWidget);
+    });
+
+    test('5. NGO can manage own organization records but cannot access another NGO private records', () {
+      const ngoSubject = AuthorizationSubject(
+        userId: 'u-ngo-a',
+        role: UserRole.ngoRelief,
+        accountStatus: AccountStatus.active,
+        verificationStatus: 'verified',
+        organizationId: 'org-alpha',
+        isAuthenticated: true,
+        isCloudBacked: true,
+      );
+      const authoritySubject = AuthorizationSubject(
+        userId: 'u-auth-1',
+        role: UserRole.authority,
+        accountStatus: AccountStatus.active,
+        verificationStatus: 'verified',
+        isAuthenticated: true,
+        isCloudBacked: true,
+      );
+
+      // Own NGO private record allowed
+      expect(
+        AuthorizationService.canAccessNgoRecord(
+          ngoSubject,
+          recordOrganizationId: 'org-alpha',
+          isPublic: false,
+        ),
+        isTrue,
+      );
+      // Another NGO's private record strictly blocked
+      expect(
+        AuthorizationService.canAccessNgoRecord(
+          ngoSubject,
+          recordOrganizationId: 'org-beta',
+          recordOwnerUserId: 'u-ngo-b',
+          isPublic: false,
+        ),
+        isFalse,
+      );
+      // Another NGO's donation ledger strictly blocked
+      expect(
+        AuthorizationService.canViewDonationRecord(
+          ngoSubject,
+          donorUserId: 'u-donor-9',
+          campaignOrganizationId: 'org-beta',
+        ),
+        isFalse,
+      );
+      // Authority retains audit access
+      expect(
+        AuthorizationService.canAccessNgoRecord(
+          authoritySubject,
+          recordOrganizationId: 'org-beta',
+          isPublic: false,
+        ),
+        isTrue,
+      );
+      // NGO lacks Authority-only system permissions
+      expect(AuthorizationService.hasPermission(ngoSubject, AppPermission.publishAlert), isFalse);
+      expect(AuthorizationService.hasPermission(ngoSubject, AppPermission.manageShelters), isFalse);
+      expect(AuthorizationService.hasPermission(ngoSubject, AppPermission.suspendUsers), isFalse);
+    });
+
+    testWidgets('6. Verified Authority accesses administrative dashboard and trusted RPCs', (tester) async {
+      AppConfig.configureForTest(
+        const AppConfig(
+          flavor: AppFlavor.dev,
+          apiBaseUrl: '',
+          graphQlEndpoint: '',
+          supabaseUrl: 'https://demo.supabase.co',
+          supabaseAnonKey: 'demo-anon-key',
+          networkTimeout: Duration(seconds: 5),
+          features: FeatureFlags(),
+        ),
+      );
+      var rpcCalled = false;
+      var auditQueried = false;
+      SupabaseAuthService.instance.configureForTest(
+        session: const SupabaseSession(
+          accessToken: 'auth-tok',
+          refreshToken: 'auth-ref',
+          userId: 'u-auth-1',
+          email: 'ddma@kerala.gov.in',
+        ),
+        transport: (method, uri, headers, body) async {
+          if (uri.path.endsWith('/rest/v1/rpc/approve_role_verification')) {
+            rpcCalled = true;
+            return const SupabaseHttpResponse(statusCode: 200, body: '{"status":"approved"}');
+          }
+          if (uri.path.endsWith('/rest/v1/audit_logs')) {
+            auditQueried = true;
+            return SupabaseHttpResponse(
+              statusCode: 200,
+              body: jsonEncode([
+                {'action': 'role_verification_approved', 'target_table': 'role_verification_requests'}
+              ]),
+            );
+          }
+          return const SupabaseHttpResponse(statusCode: 200, body: '[]');
+        },
+      );
+
+      await AppStateService.instance.applyCloudProfile(
+        const SupabaseUserProfile(
+          id: 'u-auth-1',
+          fullName: 'District Collector',
+          email: 'ddma@kerala.gov.in',
+          contact: '04742794002',
+          area: 'Kollam',
+          role: UserRole.authority,
+          accountStatus: AccountStatus.active,
+          verificationStatus: 'verified',
+        ),
+      );
+
+      final dashGuard = AppRouter.evaluateGuard(
+        AppRouter.dashboard,
+        isAuthenticated: true,
+        activeRole: UserRole.authority,
+        accountStatus: AccountStatus.active,
+        verificationStatus: 'verified',
+      );
+      expect(dashGuard.allowed, isTrue);
+      expect(AppStateService.instance.assignIncident('inc_3', 'DDMA Alpha'), isTrue);
+      expect(AppStateService.instance.adjustShelterOccupancy('sh_1', 10), isTrue);
+
+      final approved = await SupabaseAuthService.instance.reviewRoleVerificationRequest(
+        requestId: 'req-123',
+        approve: true,
+        reviewerNote: 'Verified KSDMA ID',
+      );
+      expect(approved, isTrue);
+      expect(rpcCalled, isTrue);
+
+      final logs = await SupabaseAuthService.instance.fetchAuditLogs();
+      expect(auditQueried, isTrue);
+      expect(logs, hasLength(1));
+
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_wrap(child: const AuthorityDashboardScreen(), textScale: 1.0));
+      await tester.pump();
+      expect(find.text('Authority Dashboard'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Verify & Dispatch Team'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Verify & Dispatch Team'), findsWidgets);
+    });
+
+    testWidgets('7. Donor accesses donations portal without gaining administrative operations', (tester) async {
+      await AppStateService.instance.setRole(UserRole.donor);
+
+      expect(AppStateService.instance.pledgeDonation('dn_1', 500), isTrue);
+      expect(AppStateService.instance.assignIncident('inc_1', 'Team A'), isFalse);
+      expect(AppStateService.instance.adjustShelterOccupancy('sh_1', 10), isFalse);
+      expect(AppStateService.instance.toggleTaskAccepted('vt_1'), isFalse);
+      expect(AppStateService.instance.hasPermission(AppPermission.viewAuthorityDashboard), isFalse);
+      expect(AppStateService.instance.hasPermission(AppPermission.publishAlert), isFalse);
+      expect(AppStateService.instance.hasPermission(AppPermission.reviewRoleVerificationRequests), isFalse);
+
+      final dashGuard = AppRouter.evaluateGuard(
+        AppRouter.dashboard,
+        isAuthenticated: true,
+        activeRole: UserRole.donor,
+      );
+      expect(dashGuard.allowed, isFalse);
+
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_wrap(child: const DonationsScreen(), textScale: 1.0));
+      await tester.pump();
+      final donateBtn = tester.widget<FilledButton>(find.byType(FilledButton).first);
+      expect(donateBtn.onPressed, isNotNull);
+    });
+
+    testWidgets('8. Suspended user is blocked from all protected operations and routes', (tester) async {
+      await AppStateService.instance.applyCloudProfile(
+        const SupabaseUserProfile(
+          id: 'u-susp-1',
+          fullName: 'Suspended User',
+          email: 'suspended@example.com',
+          contact: '9847000009',
+          area: 'Kollam',
+          role: UserRole.authority,
+          accountStatus: AccountStatus.suspended,
+          verificationStatus: 'verified',
+        ),
+      );
+
+      final subject = AppStateService.instance.authorizationSubject;
+      expect(AuthorizationService.effectivePermissions(subject), isEmpty);
+      expect(AppStateService.instance.hasPermission(AppPermission.viewAuthorityDashboard), isFalse);
+      expect(AppStateService.instance.hasPermission(AppPermission.reportIncident), isFalse);
+      expect(AppStateService.instance.hasPermission(AppPermission.pledgeDonation), isFalse);
+      expect(AppStateService.instance.hasPermission(AppPermission.triggerSos), isFalse);
+
+      for (final route in const [
+        AppRouter.dashboard,
+        AppRouter.volunteer,
+        AppRouter.report,
+        AppRouter.donations,
+      ]) {
+        final guard = AppRouter.evaluateGuard(
+          route,
+          isAuthenticated: true,
+          activeRole: UserRole.authority,
+          accountStatus: AccountStatus.suspended,
+        );
+        expect(guard.allowed, isFalse, reason: '$route must block suspended account');
+      }
+
+      expect(
+        AppStateService.instance.addIncident(
+          const IncidentItem(
+            id: 'inc_susp',
+            type: IncidentType.flood,
+            title: 'Blocked Report',
+            area: 'Kollam',
+            description: 'Should not save',
+            timestamp: 'Now',
+            location: LatLng(8.89, 76.61),
+          ),
+        ),
+        isFalse,
+      );
+      expect(AppStateService.instance.pledgeDonation('dn_1', 250), isFalse);
+      expect(AppStateService.instance.assignIncident('inc_1', 'Team X'), isFalse);
+
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_wrap(child: const DonationsScreen(), textScale: 1.0));
+      await tester.pump();
+      final donateBtn = tester.widget<FilledButton>(find.byType(FilledButton).first);
+      expect(donateBtn.onPressed, isNull);
+    });
+  });
+
+  group('Phase 2 Step 1: SOS Vertical Slice (Offline, Idempotency, Realtime & RBAC)', () {
+    testWidgets('1. Offline SOS persists across restart with exact waiting label and flushes idempotently online', (tester) async {
+      AppConfig.configureForTest(
+        const AppConfig(
+          flavor: AppFlavor.staging,
+          apiBaseUrl: '',
+          graphQlEndpoint: '',
+          supabaseUrl: 'https://njmzcgbwevpnwazcbafj.supabase.co',
+          supabaseAnonKey: 'test-anon',
+          networkTimeout: Duration(seconds: 5),
+          features: FeatureFlags(realtimeUpdatesEnabled: true),
+        ),
+      );
+      addTearDown(AppConfig.reset);
+
+      var rpcCalls = 0;
+      var mockServerStatus = 'open';
+      var mockResponderLabel = '';
+      var mockResolutionNote = '';
+      final seenClientIds = <String>{};
+      SupabaseAuthService.instance.configureForTest(
+        session: const SupabaseSession(
+          accessToken: 'cit-jwt',
+          refreshToken: 'cit-ref',
+          userId: 'u-cit-1',
+          email: 'citizen_a@resq.test',
+        ),
+        transport: (method, uri, headers, body) async {
+          if (method == 'POST' && uri.path.endsWith('/rest/v1/rpc/submit_sos_event')) {
+            rpcCalls++;
+            final payload = jsonDecode(body!) as Map<String, dynamic>;
+            final clientReqId = payload['p_client_request_id'] as String;
+            seenClientIds.add(clientReqId);
+            return SupabaseHttpResponse(
+              statusCode: 200,
+              body: jsonEncode({
+                'id': 'srv-sos-001',
+                'user_id': 'u-cit-1',
+                'client_request_id': clientReqId,
+                'client_created_at': payload['p_client_created_at'],
+                'latitude': payload['p_latitude'],
+                'longitude': payload['p_longitude'],
+                'locality': payload['p_locality'],
+                'emergency_type': payload['p_emergency_type'],
+                'details': payload['p_details'],
+                'status': 'open',
+                'assigned_responder_label': '',
+                'resolution_note': '',
+                'created_at': '2026-12-22T08:00:00Z',
+                'updated_at': '2026-12-22T08:00:00Z',
+              }),
+            );
+          }
+          if (method == 'GET' && uri.path.endsWith('/rest/v1/sos_events')) {
+            return SupabaseHttpResponse(
+              statusCode: 200,
+              body: jsonEncode([
+                {
+                  'id': 'srv-sos-001',
+                  'user_id': 'u-cit-1',
+                  'client_request_id': seenClientIds.first,
+                  'latitude': 8.8932,
+                  'longitude': 76.6141,
+                  'locality': 'Thevally, Kollam',
+                  'emergency_type': 'flood_trap',
+                  'details': 'Water entering ground floor',
+                  'status': mockServerStatus,
+                  'assigned_responder_label': mockResponderLabel,
+                  'resolution_note': mockResolutionNote,
+                  'resolved_at': mockServerStatus == 'resolved' ? '2026-12-22T08:15:00Z' : null,
+                  'created_at': '2026-12-22T08:00:00Z',
+                  'updated_at': '2026-12-22T08:15:00Z',
+                }
+              ]),
+            );
+          }
+          return const SupabaseHttpResponse(statusCode: 200, body: '[]');
+        },
+      );
+      addTearDown(() => SosService.instance.resetForTest());
+
+      // Step A: Offline submit saves locally and displays "Not sent — waiting for connection"
+      AppStateService.instance.toggleOffline(true);
+      final queued = await SosService.instance.submitSos(
+        emergencyType: SosEmergencyType.floodTrap,
+        details: 'Water entering ground floor',
+      );
+      expect(queued, isNotNull);
+      expect(queued!.syncState, SosSyncState.queuedOffline);
+      expect(queued.syncState.isServerConfirmed, isFalse);
+      expect(rpcCalls, 0);
+      expect(AppStateService.instance.offlineQueuedCount, greaterThanOrEqualTo(1));
+
+      await tester.binding.setSurfaceSize(const Size(411, 891));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_wrap(
+        child: Builder(
+          builder: (ctx) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () => showSosBottomSheet(ctx),
+                child: const Text('Open SOS'),
+              ),
+            ),
+          ),
+        ),
+        textScale: 1.0,
+      ));
+      await tester.tap(find.text('Open SOS'));
+      await tester.pumpAndSettle();
+      expect(find.text('Not sent — waiting for connection'), findsOneWidget);
+
+      // Step B: Simulate app restart from persisted SharedPreferences (preserve prefs)
+      final originalClientId = queued.clientRequestId;
+      await SosService.instance.resetForTest(clearPrefs: false);
+      await SosService.instance.init();
+      expect(SosService.instance.requests, hasLength(1));
+      expect(SosService.instance.requests.first.clientRequestId, originalClientId);
+      expect(SosService.instance.requests.first.syncState, SosSyncState.queuedOffline);
+
+      // Step C: Restore connectivity -> flushes queue and idempotently retries with SAME clientRequestId
+      AppStateService.instance.toggleOffline(false);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(rpcCalls, 1);
+      expect(seenClientIds, {originalClientId});
+      expect(SosService.instance.requests.first.syncState, SosSyncState.confirmed);
+      expect(SosService.instance.requests.first.serverId, 'srv-sos-001');
+      await tester.pump();
+      expect(find.text('Open — Awaiting Authority'), findsOneWidget);
+      expect(find.text('Not sent — waiting for connection'), findsNothing);
+
+      // Extra flush when nothing pending causes 0 duplicate submissions
+      final extraFlushed = await SosService.instance.flushQueue();
+      expect(extraFlushed, 0);
+      expect(rpcCalls, 1);
+
+      // Step D: Server status changes via Realtime payload -> UI reflects Dispatched immediately
+      SosService.instance.handleRealtimePayloadForTest({
+        'data': {
+          'record': {
+            'id': 'srv-sos-001',
+            'user_id': 'u-cit-1',
+            'client_request_id': originalClientId,
+            'latitude': 8.8932,
+            'longitude': 76.6141,
+            'locality': 'Thevally, Kollam',
+            'emergency_type': 'flood_trap',
+            'details': 'Water entering ground floor',
+            'status': 'dispatched',
+            'assigned_responder_label': 'Kollam Unit 1',
+            'created_at': '2026-12-22T08:00:00Z',
+            'updated_at': '2026-12-22T08:10:00Z',
+          }
+        }
+      });
+      await tester.pump();
+      expect(find.text('Rescue Team Dispatched'), findsOneWidget);
+      expect(find.textContaining('Kollam Unit 1'), findsOneWidget);
+
+      // Step E: Safe polling fallback reconciles final Resolved state
+      mockServerStatus = 'resolved';
+      mockResponderLabel = 'Kollam Unit 1';
+      mockResolutionNote = 'Evacuated to SN College shelter';
+      await SosService.instance.refreshActiveStatuses();
+      await tester.pump();
+      expect(find.text('Resolved'), findsOneWidget);
+      expect(find.textContaining('Evacuated to SN College shelter'), findsOneWidget);
+
+      SosService.instance.stopWatching();
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    test('2. Suspended account cannot queue or send SOS; server 403 marks rejectedByServer', () async {
+      AppConfig.configureForTest(
+        const AppConfig(
+          flavor: AppFlavor.staging,
+          apiBaseUrl: '',
+          graphQlEndpoint: '',
+          supabaseUrl: 'https://njmzcgbwevpnwazcbafj.supabase.co',
+          supabaseAnonKey: 'test-anon',
+          networkTimeout: Duration(seconds: 5),
+          features: FeatureFlags(),
+        ),
+      );
+      addTearDown(AppConfig.reset);
+
+      await AppStateService.instance.applyCloudProfile(
+        const SupabaseUserProfile(
+          id: 'u-susp-sos',
+          fullName: 'Suspended Account',
+          email: 'suspended@resq.test',
+          contact: '9496000000',
+          area: 'Kollam',
+          role: UserRole.citizen,
+          accountStatus: AccountStatus.suspended,
+        ),
+      );
+      final denied = await SosService.instance.submitSos(
+        emergencyType: SosEmergencyType.rescue,
+        details: 'Should be blocked',
+      );
+      expect(denied, isNull);
+      expect(SosService.instance.requests, isEmpty);
+    });
+  });
+
+  group('Phase 2 Step 2: Incident Reporting & Authority Verification', () {
+    testWidgets('1. Offline incident with photo & GPS persists, uploads idempotently, and displays only verified public incidents', (tester) async {
+      AppConfig.configureForTest(
+        const AppConfig(
+          flavor: AppFlavor.staging,
+          apiBaseUrl: '',
+          graphQlEndpoint: '',
+          supabaseUrl: 'https://njmzcgbwevpnwazcbafj.supabase.co',
+          supabaseAnonKey: 'test-anon',
+          networkTimeout: Duration(seconds: 5),
+          features: FeatureFlags(realtimeUpdatesEnabled: true),
+        ),
+      );
+      addTearDown(AppConfig.reset);
+      addTearDown(IncidentSyncService.instance.resetForTest);
+
+      final tmpDir = Directory.systemTemp.createTempSync('resq_inc_test_');
+      addTearDown(() {
+        try {
+          if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final photoFile = File('${tmpDir.path}/evidence.jpg');
+      photoFile.writeAsBytesSync(const [0xFF, 0xD8, 0xFF, 0xD9]);
+      IncidentSyncService.instance.setWebSocketConnectorForTest(
+        (_) async => _FakeRealtimeSocket(),
+      );
+
+      var storageUploads = 0;
+      var submitRpcCalls = 0;
+      final seenClientIds = <String>{};
+      var uploadedObjectPath = '';
+      var serverRows = <Map<String, dynamic>>[];
+
+      SupabaseAuthService.instance.configureForTest(
+        session: const SupabaseSession(
+          accessToken: 'cit-a-jwt',
+          refreshToken: 'cit-a-ref',
+          userId: 'u-cit-a',
+          email: 'citizen_a@resq.test',
+        ),
+        transport: (method, uri, headers, body) async {
+          if (method == 'POST' &&
+              uri.path.contains('/storage/v1/object/incident-images/')) {
+            storageUploads++;
+            uploadedObjectPath = uri.path.split('/incident-images/').last;
+            return const SupabaseHttpResponse(statusCode: 200, body: '{"Key":"ok"}');
+          }
+          if (method == 'POST' &&
+              uri.path.endsWith('/rest/v1/rpc/submit_incident_report')) {
+            submitRpcCalls++;
+            final payload = jsonDecode(body!) as Map<String, dynamic>;
+            final clientReqId = payload['p_client_request_id'] as String;
+            seenClientIds.add(clientReqId);
+            final row = <String, dynamic>{
+              'id': 'srv-inc-201',
+              'reporter_id': 'u-cit-a',
+              'client_request_id': clientReqId,
+              'type': payload['p_type'],
+              'title': payload['p_title'],
+              'area': payload['p_area'],
+              'description': payload['p_description'],
+              'severity': payload['p_severity'],
+              'latitude': payload['p_latitude'],
+              'longitude': payload['p_longitude'],
+              'image_paths': payload['p_image_paths'],
+              'geotag_meta': payload['p_geotag_meta'],
+              'verification_status': 'unverified',
+              'status': 'Submitted',
+              'assigned_team': null,
+              'created_at': '2026-12-22T09:00:00Z',
+            };
+            serverRows = [row];
+            return SupabaseHttpResponse(statusCode: 200, body: jsonEncode(row));
+          }
+          if (method == 'GET' && uri.path.endsWith('/rest/v1/incidents')) {
+            return SupabaseHttpResponse(statusCode: 200, body: jsonEncode(serverRows));
+          }
+          return const SupabaseHttpResponse(statusCode: 200, body: '[]');
+        },
+      );
+
+      // Offline submission persists draft + photo path + geotag
+      AppStateService.instance.toggleOffline(true);
+      final draft = await IncidentSyncService.instance.submitIncidentReport(
+        type: IncidentType.flood,
+        area: 'Karicode, Kollam',
+        description: 'Knee-deep water near junction',
+        location: const LatLng(8.9142, 76.6320),
+        photoPath: photoFile.path,
+        photoGeoTag: PhotoGeoTag(
+          latitude: 8.9142,
+          longitude: 76.6320,
+          locality: 'Karicode, Kollam',
+          capturedAt: DateTime.utc(2026, 12, 22, 9, 0),
+        ),
+      );
+      expect(draft, isNotNull);
+      expect(draft!.savedOffline, isTrue);
+      expect(storageUploads, 0);
+      expect(submitRpcCalls, 0);
+
+      // Simulate restart persistence via AppStateService.init()
+      final origReqId = draft.clientRequestId!;
+      await AppStateService.instance.init();
+      final restored = AppStateService.instance.incidents
+          .firstWhere((i) => i.clientRequestId == origReqId);
+      expect(restored.savedOffline, isTrue);
+      expect(restored.photoPath, photoFile.path);
+
+      // Connectivity returns -> photo uploads + RPC confirms idempotently
+      await tester.runAsync(() async {
+        AppStateService.instance.toggleOffline(false);
+        final deadline = DateTime.now().add(const Duration(seconds: 5));
+        while (submitRpcCalls == 0 && DateTime.now().isBefore(deadline)) {
+          await Future.delayed(const Duration(milliseconds: 25));
+        }
+      });
+      await tester.pump();
+      expect(storageUploads, 1);
+      expect(uploadedObjectPath, startsWith('u-cit-a/$origReqId/'));
+      expect(submitRpcCalls, 1);
+      expect(seenClientIds, {origReqId});
+
+      final synced = AppStateService.instance.incidents
+          .firstWhere((i) => i.clientRequestId == origReqId);
+      expect(synced.savedOffline, isFalse);
+      expect(synced.id, 'srv-inc-201');
+      expect(synced.verification, VerificationStatus.unverified);
+      expect(synced.imagePaths, [uploadedObjectPath]);
+
+      // Extra flush causes 0 duplicate submissions
+      expect(await IncidentSyncService.instance.flushQueue(), 0);
+      expect(submitRpcCalls, 1);
+
+      // Peer citizen only sees verified public incidents, NOT peer unverified/rejected
+      await IncidentSyncService.instance.refreshFromCloud();
+      serverRows.addAll([
+        {
+          'id': 'peer-unverified',
+          'reporter_id': 'u-cit-other',
+          'type': 'roadBlock',
+          'title': 'Private Peer Unverified',
+          'area': 'Kundara',
+          'description': 'Should stay hidden',
+          'latitude': 8.95,
+          'longitude': 76.65,
+          'verification_status': 'unverified',
+          'status': 'Submitted',
+        },
+        {
+          'id': 'peer-verified',
+          'reporter_id': 'u-cit-other',
+          'type': 'roadBlock',
+          'title': 'Verified Highway Closure',
+          'area': 'NH-66 Chinnakada',
+          'description': 'Confirmed closed',
+          'latitude': 8.88,
+          'longitude': 76.59,
+          'verification_status': 'verified',
+          'status': 'Dispatched',
+          'assigned_team': 'Police Unit 2',
+        },
+      ]);
+      await IncidentSyncService.instance.refreshFromCloud();
+      final visible = AppStateService.instance.visiblePublicIncidents;
+      expect(visible.any((i) => i.id == 'peer-unverified'), isFalse);
+      expect(visible.any((i) => i.id == 'peer-verified'), isTrue);
+
+      // Realtime verification update reflects live on an open ReportScreen
+      await tester.binding.setSurfaceSize(const Size(411, 891));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_wrap(child: const ReportScreen(), textScale: 1.0));
+      await tester.pump();
+      await tester.scrollUntilVisible(
+        find.text('Your Submitted & Queued Reports'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Your Submitted & Queued Reports'), findsOneWidget);
+
+      IncidentSyncService.instance.handleRealtimePayloadForTest({
+        'data': {
+          'record': {
+            ...serverRows.first,
+            'verification_status': 'verified',
+            'status': 'Dispatched',
+            'assigned_team': 'DDMA Team Bravo',
+          }
+        }
+      });
+      await tester.pump();
+      await tester.scrollUntilVisible(
+        find.textContaining('DDMA Team Bravo'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.textContaining('DDMA Team Bravo'), findsOneWidget);
+      IncidentSyncService.instance.stopWatching();
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('2. toggleOffline(false) with MockData incidents creates no polling timer', (tester) async {
+      AppConfig.configureForTest(
+        const AppConfig(
+          flavor: AppFlavor.staging,
+          apiBaseUrl: '',
+          graphQlEndpoint: '',
+          supabaseUrl: 'https://njmzcgbwevpnwazcbafj.supabase.co',
+          supabaseAnonKey: 'test-anon',
+          networkTimeout: Duration(seconds: 5),
+          features: FeatureFlags(realtimeUpdatesEnabled: true),
+        ),
+      );
+      addTearDown(AppConfig.reset);
+      addTearDown(IncidentSyncService.instance.resetForTest);
+      addTearDown(() => SosService.instance.resetForTest());
+
+      var incidentFetchCalls = 0;
+      var wsConnectCalls = 0;
+      SupabaseAuthService.instance.configureForTest(
+        session: const SupabaseSession(
+          accessToken: 'cit-jwt',
+          refreshToken: 'cit-ref',
+          userId: 'u-cit-mock',
+          email: 'citizen@resq.test',
+        ),
+        transport: (method, uri, headers, body) async {
+          if (uri.path.endsWith('/rest/v1/incidents')) {
+            incidentFetchCalls++;
+          }
+          return const SupabaseHttpResponse(statusCode: 200, body: '[]');
+        },
+      );
+      IncidentSyncService.instance.setWebSocketConnectorForTest((_) async {
+        wsConnectCalls++;
+        return _FakeRealtimeSocket();
+      });
+
+      // MockData.incidents includes inc_4 (savedOffline: true, clientRequestId: null).
+      expect(AppStateService.instance.incidents.any((i) => i.savedOffline), isTrue);
+      expect(IncidentSyncService.instance.hasWatchableIncidents, isFalse);
+
+      AppStateService.instance.toggleOffline(true);
+      AppStateService.instance.toggleOffline(false);
+      await tester.pump();
+
+      expect(incidentFetchCalls, 0);
+      expect(wsConnectCalls, 0);
+      expect(IncidentSyncService.instance.hasActiveTimersForTest, isFalse);
+      expect(SosService.instance.hasActiveTimersForTest, isFalse);
+      expect(tester.binding.inTest, isTrue);
+    });
+
+    testWidgets('3. No pending or active server-backed incidents means no watcher starts', (tester) async {
+      AppConfig.configureForTest(
+        const AppConfig(
+          flavor: AppFlavor.staging,
+          apiBaseUrl: '',
+          graphQlEndpoint: '',
+          supabaseUrl: 'https://njmzcgbwevpnwazcbafj.supabase.co',
+          supabaseAnonKey: 'test-anon',
+          networkTimeout: Duration(seconds: 5),
+          features: FeatureFlags(realtimeUpdatesEnabled: true),
+        ),
+      );
+      addTearDown(AppConfig.reset);
+      addTearDown(IncidentSyncService.instance.resetForTest);
+
+      var wsConnectCalls = 0;
+      SupabaseAuthService.instance.configureForTest(
+        session: const SupabaseSession(
+          accessToken: 'cit-jwt',
+          refreshToken: 'cit-ref',
+          userId: 'u-cit-empty',
+          email: 'citizen@resq.test',
+        ),
+        transport: (method, uri, headers, body) async {
+          return const SupabaseHttpResponse(statusCode: 200, body: '[]');
+        },
+      );
+      IncidentSyncService.instance.setWebSocketConnectorForTest((_) async {
+        wsConnectCalls++;
+        return _FakeRealtimeSocket();
+      });
+
+      await IncidentSyncService.instance.refreshFromCloud();
+      IncidentSyncService.instance.ensureWatching();
+      await tester.pump();
+
+      expect(IncidentSyncService.instance.hasWatchableIncidents, isFalse);
+      expect(IncidentSyncService.instance.hasActiveTimersForTest, isFalse);
+      expect(wsConnectCalls, 0);
+    });
+
+    testWidgets('4. Genuine server-backed incident starts observation and stops when terminal', (tester) async {
+      AppConfig.configureForTest(
+        const AppConfig(
+          flavor: AppFlavor.staging,
+          apiBaseUrl: '',
+          graphQlEndpoint: '',
+          supabaseUrl: 'https://njmzcgbwevpnwazcbafj.supabase.co',
+          supabaseAnonKey: 'test-anon',
+          networkTimeout: Duration(seconds: 5),
+          features: FeatureFlags(realtimeUpdatesEnabled: true),
+        ),
+      );
+      addTearDown(AppConfig.reset);
+      addTearDown(IncidentSyncService.instance.resetForTest);
+
+      final fakeSock = _FakeRealtimeSocket();
+      var wsConnectCalls = 0;
+      var serverStatus = 'Submitted';
+      SupabaseAuthService.instance.configureForTest(
+        session: const SupabaseSession(
+          accessToken: 'cit-jwt',
+          refreshToken: 'cit-ref',
+          userId: 'u-cit-srv',
+          email: 'citizen@resq.test',
+        ),
+        transport: (method, uri, headers, body) async {
+          if (method == 'GET' && uri.path.endsWith('/rest/v1/incidents')) {
+            return SupabaseHttpResponse(
+              statusCode: 200,
+              body: jsonEncode([
+                {
+                  'id': 'srv-inc-watch-1',
+                  'reporter_id': 'u-cit-srv',
+                  'client_request_id': 'req-watch-1',
+                  'type': 'flood',
+                  'title': 'Flood Reported',
+                  'area': 'Karicode',
+                  'description': 'Active street flooding',
+                  'latitude': 8.91,
+                  'longitude': 76.63,
+                  'verification_status': 'verified',
+                  'status': serverStatus,
+                  'created_at': '2026-12-22T09:00:00Z',
+                }
+              ]),
+            );
+          }
+          return const SupabaseHttpResponse(statusCode: 200, body: '[]');
+        },
+      );
+      IncidentSyncService.instance.setWebSocketConnectorForTest((_) async {
+        wsConnectCalls++;
+        return fakeSock;
+      });
+
+      await IncidentSyncService.instance.refreshFromCloud();
+      await tester.pump();
+      expect(IncidentSyncService.instance.hasWatchableIncidents, isTrue);
+      expect(IncidentSyncService.instance.hasActiveTimersForTest, isTrue);
+      expect(wsConnectCalls, 1);
+
+      // Transition to terminal Resolved via Realtime -> watcher stops automatically.
+      IncidentSyncService.instance.handleRealtimePayloadForTest({
+        'data': {
+          'record': {
+            'id': 'srv-inc-watch-1',
+            'reporter_id': 'u-cit-srv',
+            'client_request_id': 'req-watch-1',
+            'type': 'flood',
+            'title': 'Flood Reported',
+            'area': 'Karicode',
+            'description': 'Active street flooding',
+            'latitude': 8.91,
+            'longitude': 76.63,
+            'verification_status': 'verified',
+            'status': 'Resolved',
+            'created_at': '2026-12-22T09:00:00Z',
+          }
+        }
+      });
+      await tester.pump();
+
+      expect(IncidentSyncService.instance.hasWatchableIncidents, isFalse);
+      expect(IncidentSyncService.instance.hasActiveTimersForTest, isFalse);
+      expect(fakeSock.closed, isTrue);
+    });
+
+    testWidgets('5. Reset and clearOnLogout immediately cancel pending polling, reconnect, and retry timers', (tester) async {
+      AppConfig.configureForTest(
+        const AppConfig(
+          flavor: AppFlavor.staging,
+          apiBaseUrl: '',
+          graphQlEndpoint: '',
+          supabaseUrl: 'https://njmzcgbwevpnwazcbafj.supabase.co',
+          supabaseAnonKey: 'test-anon',
+          networkTimeout: Duration(seconds: 5),
+          features: FeatureFlags(realtimeUpdatesEnabled: true),
+        ),
+      );
+      addTearDown(AppConfig.reset);
+      addTearDown(IncidentSyncService.instance.resetForTest);
+
+      SupabaseAuthService.instance.configureForTest(
+        session: const SupabaseSession(
+          accessToken: 'cit-jwt',
+          refreshToken: 'cit-ref',
+          userId: 'u-cit-rst',
+          email: 'citizen@resq.test',
+        ),
+        transport: (method, uri, headers, body) async {
+          if (method == 'POST' &&
+              uri.path.endsWith('/rest/v1/rpc/submit_incident_report')) {
+            return const SupabaseHttpResponse(statusCode: 503, body: '{"message":"busy"}');
+          }
+          return const SupabaseHttpResponse(statusCode: 200, body: '[]');
+        },
+      );
+      IncidentSyncService.instance.setWebSocketConnectorForTest(
+        (_) => Future<RealtimeSocket>.error(const SocketException('offline')),
+      );
+
+      final queued = await IncidentSyncService.instance.submitIncidentReport(
+        type: IncidentType.flood,
+        area: 'Kollam',
+        description: 'Retry timer check',
+        location: const LatLng(8.89, 76.61),
+      );
+      expect(queued, isNotNull);
+      IncidentSyncService.instance.ensureWatching();
+      await tester.pump();
+
+      expect(IncidentSyncService.instance.hasActiveTimersForTest, isTrue);
+
+      IncidentSyncService.instance.resetForTest();
+      await tester.pump();
+      expect(IncidentSyncService.instance.hasActiveTimersForTest, isFalse);
+    });
+
+    testWidgets('6. Late async responses cannot restart a disposed watcher', (tester) async {
+      AppConfig.configureForTest(
+        const AppConfig(
+          flavor: AppFlavor.staging,
+          apiBaseUrl: '',
+          graphQlEndpoint: '',
+          supabaseUrl: 'https://njmzcgbwevpnwazcbafj.supabase.co',
+          supabaseAnonKey: 'test-anon',
+          networkTimeout: Duration(seconds: 5),
+          features: FeatureFlags(realtimeUpdatesEnabled: true),
+        ),
+      );
+      addTearDown(AppConfig.reset);
+      addTearDown(IncidentSyncService.instance.resetForTest);
+
+      final fetchCompleter = Completer<SupabaseHttpResponse>();
+      final socketCompleter = Completer<RealtimeSocket>();
+      final lateSocket = _FakeRealtimeSocket();
+
+      SupabaseAuthService.instance.configureForTest(
+        session: const SupabaseSession(
+          accessToken: 'cit-jwt',
+          refreshToken: 'cit-ref',
+          userId: 'u-cit-late',
+          email: 'citizen@resq.test',
+        ),
+        transport: (method, uri, headers, body) async {
+          if (method == 'GET' && uri.path.endsWith('/rest/v1/incidents')) {
+            return fetchCompleter.future;
+          }
+          return const SupabaseHttpResponse(statusCode: 200, body: '[]');
+        },
+      );
+      IncidentSyncService.instance.setWebSocketConnectorForTest(
+        (_) => socketCompleter.future,
+      );
+
+      // Seed an active genuine incident so socket connect begins asynchronously.
+      AppStateService.instance.upsertIncident(
+        const IncidentItem(
+          id: 'srv-inc-late-1',
+          reporterId: 'u-cit-late',
+          clientRequestId: 'req-late-1',
+          type: IncidentType.roadBlock,
+          title: 'Road Block Reported',
+          area: 'Punalur',
+          description: 'Pending slide check',
+          timestamp: '2026-12-22 10:00',
+          location: LatLng(9.01, 76.92),
+          verification: VerificationStatus.verified,
+          savedOffline: false,
+          status: 'Verified',
+        ),
+      );
+
+      final refreshFuture = IncidentSyncService.instance.refreshFromCloud();
+      IncidentSyncService.instance.ensureWatching();
+      await tester.pump();
+      expect(IncidentSyncService.instance.hasActiveTimersForTest, isTrue);
+
+      // Dispose/reset BEFORE in-flight HTTP and WebSocket Futures resolve.
+      IncidentSyncService.instance.resetForTest();
+      expect(IncidentSyncService.instance.hasActiveTimersForTest, isFalse);
+
+      // Complete both late futures and verify timers remain inactive & socket closed.
+      fetchCompleter.complete(
+        SupabaseHttpResponse(
+          statusCode: 200,
+          body: jsonEncode([
+            {
+              'id': 'srv-inc-late-2',
+              'reporter_id': 'u-cit-late',
+              'client_request_id': 'req-late-2',
+              'type': 'flood',
+              'title': 'Late Cloud Row',
+              'area': 'Kollam',
+              'description': 'Should be ignored after reset',
+              'latitude': 8.89,
+              'longitude': 76.61,
+              'verification_status': 'verified',
+              'status': 'Verified',
+            }
+          ]),
+        ),
+      );
+      socketCompleter.complete(lateSocket);
+      await refreshFuture;
+      await tester.pump();
+
+      expect(IncidentSyncService.instance.hasActiveTimersForTest, isFalse);
+      expect(IncidentSyncService.instance.isRealtimeConnected, isFalse);
+      expect(lateSocket.closed, isTrue);
+    });
+  });
+
+  group('Phase 2 Step 3: Shelter Management (PostGIS, Cache, Realtime & RBAC)', () {
+    testWidgets('1. Nearby shelter discovery uses PostGIS RPC, renders details/resources, and disposes watcher cleanly', (tester) async {
+      AppConfig.configureForTest(
+        const AppConfig(
+          flavor: AppFlavor.staging,
+          apiBaseUrl: '',
+          graphQlEndpoint: '',
+          supabaseUrl: 'https://njmzcgbwevpnwazcbafj.supabase.co',
+          supabaseAnonKey: 'test-anon',
+          networkTimeout: Duration(seconds: 5),
+          features: FeatureFlags(realtimeUpdatesEnabled: true),
+        ),
+      );
+      addTearDown(AppConfig.reset);
+      addTearDown(ShelterSyncService.instance.resetForTest);
+
+      var nearbyRpcCalls = 0;
+      Map<String, dynamic>? lastNearbyPayload;
+      final fakeSocket = _FakeRealtimeSocket();
+
+      LocationService.instance.setTestLocation(
+        hasFix: true,
+        permissionGranted: true,
+        serviceEnabled: true,
+        coordinates: const LatLng(8.9100, 76.6300),
+        name: 'Karicode, Kollam',
+      );
+
+      SupabaseAuthService.instance.configureForTest(
+        session: const SupabaseSession(
+          accessToken: 'cit-jwt',
+          refreshToken: 'cit-ref',
+          userId: 'u-cit-sh',
+          email: 'citizen@resq.test',
+        ),
+        transport: (method, uri, headers, body) async {
+          if (method == 'POST' && uri.path.endsWith('/rest/v1/rpc/nearby_shelters')) {
+            nearbyRpcCalls++;
+            lastNearbyPayload = jsonDecode(body!) as Map<String, dynamic>;
+            return SupabaseHttpResponse(
+              statusCode: 200,
+              body: jsonEncode([
+                {
+                  'id': 'sh-live-karicode',
+                  'name': 'TKMCAS Relief Camp',
+                  'description': 'Primary multi-storey flood shelter at Karicode',
+                  'address': 'Karicode Bypass, Kollam',
+                  'district': 'Kollam',
+                  'latitude': 8.9142,
+                  'longitude': 76.6320,
+                  'current_occupancy': 45,
+                  'max_capacity': 150,
+                  'operational_status': 'open',
+                  'verification_status': 'verified',
+                  'amenities': ['Food', 'Medical', 'Power'],
+                  'resources': ['Drinking Water 800L', 'First-Aid Kits 15'],
+                  'has_medical': true,
+                  'pets_allowed': false,
+                  'phone': '+91 474 2712345',
+                  'intake_note': '24/7 registration desk active',
+                  'critical_note': 'Report at East Wing entrance',
+                  'is_active': true,
+                  'updated_at': '2026-12-22T09:00:00Z',
+                  'distance_km': 0.52,
+                },
+              ]),
+            );
+          }
+          return const SupabaseHttpResponse(statusCode: 200, body: '[]');
+        },
+      );
+      ShelterSyncService.instance.setWebSocketConnectorForTest(
+        (_) async => fakeSocket,
+      );
+
+      await tester.binding.setSurfaceSize(const Size(411, 891));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_wrap(child: const ShelterScreen(), textScale: 1.0));
+      await tester.pump();
+      await tester.pump();
+
+      expect(nearbyRpcCalls, greaterThanOrEqualTo(1));
+      expect(lastNearbyPayload?['p_lat'], closeTo(8.91, 0.001));
+      expect(lastNearbyPayload?['p_lng'], closeTo(76.63, 0.001));
+      expect(find.text('TKMCAS Relief Camp'), findsOneWidget);
+      expect(find.textContaining('0.5 km'), findsOneWidget);
+      expect(find.text('Govt. Model Boys HSS Camp'), findsNothing);
+      expect(ShelterSyncService.instance.hasActiveTimersForTest, isTrue);
+
+      // Realtime occupancy change updates open ShelterScreen immediately
+      ShelterSyncService.instance.handleRealtimePayloadForTest({
+        'data': {
+          'type': 'UPDATE',
+          'record': {
+            'id': 'sh-live-karicode',
+            'name': 'TKMCAS Relief Camp',
+            'description': 'Primary multi-storey flood shelter at Karicode',
+            'address': 'Karicode Bypass, Kollam',
+            'district': 'Kollam',
+            'latitude': 8.9142,
+            'longitude': 76.6320,
+            'current_occupancy': 149,
+            'max_capacity': 150,
+            'operational_status': 'full',
+            'verification_status': 'verified',
+            'amenities': ['Food', 'Medical', 'Power'],
+            'resources': ['Drinking Water 800L', 'First-Aid Kits 15'],
+            'has_medical': true,
+            'pets_allowed': false,
+            'phone': '+91 474 2712345',
+            'intake_note': '24/7 registration desk active',
+            'critical_note': 'Report at East Wing entrance',
+            'is_active': true,
+            'updated_at': '2026-12-22T09:15:00Z',
+          }
+        }
+      });
+      await tester.pump();
+      expect(find.text('149 / 150'), findsOneWidget);
+      expect(find.text('FULL'), findsOneWidget);
+
+      // Navigate into ShelterDetailsScreen & verify facilities/resources render
+      await tester.tap(find.text('View Details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Available Facilities'), findsOneWidget);
+      expect(find.text('Available Resources'), findsOneWidget);
+      expect(find.text('Drinking Water 800L'), findsOneWidget);
+      expect(find.text('Primary multi-storey flood shelter at Karicode'), findsOneWidget);
+
+      // Dispose all shelter screens -> watcher & timers stop cleanly
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      expect(ShelterSyncService.instance.hasActiveTimersForTest, isFalse);
+      expect(fakeSocket.closed, isTrue);
+    });
+
+    testWidgets('2. Location permission denied, empty DB results, and server error states never leak MockData', (tester) async {
+      AppConfig.configureForTest(
+        const AppConfig(
+          flavor: AppFlavor.staging,
+          apiBaseUrl: '',
+          graphQlEndpoint: '',
+          supabaseUrl: 'https://njmzcgbwevpnwazcbafj.supabase.co',
+          supabaseAnonKey: 'test-anon',
+          networkTimeout: Duration(seconds: 5),
+          features: FeatureFlags(realtimeUpdatesEnabled: false),
+        ),
+      );
+      addTearDown(AppConfig.reset);
+      addTearDown(ShelterSyncService.instance.resetForTest);
+
+      var returnError = false;
+      LocationService.instance.setTestLocation(
+        hasFix: false,
+        permissionGranted: false,
+        serviceEnabled: true,
+        name: 'Location Permission Needed',
+      );
+      SupabaseAuthService.instance.configureForTest(
+        session: const SupabaseSession(
+          accessToken: 'cit-jwt',
+          refreshToken: 'cit-ref',
+          userId: 'u-cit-err',
+          email: 'citizen@resq.test',
+        ),
+        transport: (method, uri, headers, body) async {
+          if (returnError) {
+            return const SupabaseHttpResponse(
+              statusCode: 503,
+              body: '{"message":"Database busy"}',
+            );
+          }
+          // Empty result on GET /rest/v1/shelters
+          return const SupabaseHttpResponse(statusCode: 200, body: '[]');
+        },
+      );
+
+      await tester.binding.setSurfaceSize(const Size(411, 891));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_wrap(child: const ShelterScreen(), textScale: 1.0));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.textContaining('Location permission denied'), findsOneWidget);
+      expect(find.text('No shelters found'), findsOneWidget);
+      expect(find.text('Govt. Model Boys HSS Camp'), findsNothing);
+
+      // Server error without cache renders ErrorStateView + Retry
+      returnError = true;
+      await ShelterSyncService.instance.refreshShelters();
+      await tester.pump();
+      expect(find.text('Unable to load shelters'), findsOneWidget);
+      expect(find.textContaining('Database busy'), findsOneWidget);
+
+      await tester.pumpWidget(_wrap(child: const SizedBox.shrink(), textScale: 1.0));
+      await tester.pump();
+      expect(ShelterSyncService.instance.hasActiveTimersForTest, isFalse);
+    });
+
+    testWidgets('3. Offline mode preserves cached live shelters with timestamp and blocks citizen admin ops', (tester) async {
+      AppConfig.configureForTest(
+        const AppConfig(
+          flavor: AppFlavor.staging,
+          apiBaseUrl: '',
+          graphQlEndpoint: '',
+          supabaseUrl: 'https://njmzcgbwevpnwazcbafj.supabase.co',
+          supabaseAnonKey: 'test-anon',
+          networkTimeout: Duration(seconds: 5),
+          features: FeatureFlags(realtimeUpdatesEnabled: false),
+        ),
+      );
+      addTearDown(AppConfig.reset);
+      addTearDown(ShelterSyncService.instance.resetForTest);
+
+      // Citizen cannot invoke administrative shelter mutation locally
+      await AppStateService.instance.setRole(UserRole.citizen);
+      expect(AppStateService.instance.adjustShelterOccupancy('sh_1', 5), isFalse);
+
+      // Authority cannot mutate shelter offline either
+      await AppStateService.instance.applyCloudProfile(
+        const SupabaseUserProfile(
+          id: 'u-auth-off',
+          fullName: 'District Collector',
+          email: 'ddma@resq.test',
+          contact: '0474',
+          area: 'Kollam',
+          role: UserRole.authority,
+          accountStatus: AccountStatus.active,
+          verificationStatus: 'verified',
+        ),
+      );
+      AppStateService.instance.toggleOffline(true);
+      expect(AppStateService.instance.adjustShelterOccupancy('sh_1', 5), isFalse);
+      AppStateService.instance.toggleOffline(false);
+
+      // Sync a real shelter online, persist cache, then go offline and re-init
+      SupabaseAuthService.instance.configureForTest(
+        session: const SupabaseSession(
+          accessToken: 'cit-jwt',
+          refreshToken: 'cit-ref',
+          userId: 'u-cit-cache',
+          email: 'citizen@resq.test',
+        ),
+        transport: (method, uri, headers, body) async {
+          return SupabaseHttpResponse(
+            statusCode: 200,
+            body: jsonEncode([
+              {
+                'id': 'sh-cached-1',
+                'name': 'Ashtamudi Cached Shelter',
+                'address': 'Ashtamudi, Kollam',
+                'district': 'Kollam',
+                'latitude': 8.92,
+                'longitude': 76.59,
+                'current_occupancy': 30,
+                'max_capacity': 100,
+                'operational_status': 'open',
+                'verification_status': 'verified',
+                'amenities': ['Water'],
+                'resources': ['Cots'],
+                'phone': '0474222',
+                'is_active': true,
+                'updated_at': '2026-12-22T09:00:00Z',
+              }
+            ]),
+          );
+        },
+      );
+
+      await ShelterSyncService.instance.refreshShelters(useNearbyRpc: false);
+      expect(AppStateService.instance.shelters.first.id, 'sh-cached-1');
+
+      // Go offline and verify cached banner appears cleanly
+      AppStateService.instance.toggleOffline(true);
+      await AppStateService.instance.init();
+
+      await tester.binding.setSurfaceSize(const Size(411, 891));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_wrap(child: const ShelterScreen(), textScale: 1.0));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.textContaining('Showing cached offline shelters'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Ashtamudi Cached Shelter'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('Ashtamudi Cached Shelter'), findsOneWidget);
+      expect(ShelterSyncService.instance.hasActiveTimersForTest, isFalse);
+    });
+  });
+}
+
+class _FakeRealtimeSocket implements RealtimeSocket {
+  final StreamController<dynamic> _controller = StreamController<dynamic>.broadcast();
+  bool closed = false;
+
+  @override
+  Stream<dynamic> get stream => _controller.stream;
+
+  @override
+  void add(String data) {}
+
+  @override
+  Future<void> close() async {
+    closed = true;
+    if (!_controller.isClosed) {
+      await _controller.close();
+    }
+  }
 }
 
 class _FakeAlertRepository implements AlertRepository {

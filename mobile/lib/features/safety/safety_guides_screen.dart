@@ -17,8 +17,15 @@ class SafetyGuidesScreen extends StatefulWidget {
 }
 
 class _SafetyGuidesScreenState extends State<SafetyGuidesScreen> {
+  final TextEditingController _searchController = TextEditingController();
   String _query = '';
   String _selectedCategory = 'All';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,8 +70,10 @@ class _SafetyGuidesScreenState extends State<SafetyGuidesScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           ResqSearchField(
+                            controller: _searchController,
                             hintText: context.tr('Search first aid, leptospirosis, electrical...'),
                             onChanged: (v) => setState(() => _query = v),
+                            onClear: () => setState(() => _query = ''),
                           ),
                           const SizedBox(height: AppTokens.s12),
                           SingleChildScrollView(
@@ -92,10 +101,13 @@ class _SafetyGuidesScreenState extends State<SafetyGuidesScreen> {
                               title: 'No matching guides',
                               message: 'Try a different keyword or reset the category filter.',
                               actionLabel: 'Reset Search',
-                              onAction: () => setState(() {
-                                _query = '';
-                                _selectedCategory = 'All';
-                              }),
+                              onAction: () {
+                                _searchController.clear();
+                                setState(() {
+                                  _query = '';
+                                  _selectedCategory = 'All';
+                                });
+                              },
                             )
                           : ListView.separated(
                               padding: const EdgeInsets.fromLTRB(

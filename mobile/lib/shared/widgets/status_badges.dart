@@ -97,6 +97,12 @@ class VerifiedBadge extends StatelessWidget {
           Icons.help_outline_rounded,
           'Unverified'
         ),
+      VerificationStatus.rejected => (
+          c.riskHighBg,
+          c.riskHighText,
+          Icons.cancel_rounded,
+          'Rejected'
+        ),
     };
 
     final label = context.tr(customLabel ?? defaultLabel);

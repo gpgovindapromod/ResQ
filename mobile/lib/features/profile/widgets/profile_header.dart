@@ -360,6 +360,7 @@ class ProfileHeader extends StatelessWidget {
 
     return Semantics(
       button: true,
+      container: true,
       label: 'Change profile picture for ${state.userName}',
       child: InkWell(
         onTap: state.isUploadingAvatar ? null : () => _showAvatarOptionsSheet(context),

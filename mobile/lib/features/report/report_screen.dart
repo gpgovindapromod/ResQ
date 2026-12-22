@@ -2,11 +2,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
+import '../../core/auth/rbac.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
 import '../../core/services/geo_tag_service.dart';
+import '../../core/services/incident_sync_service.dart';
 import '../../core/services/location_service.dart';
+import '../../core/services/supabase_auth_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/resq_card.dart';
 import '../../shared/widgets/status_badges.dart';
@@ -44,6 +47,11 @@ class _ReportScreenState extends State<ReportScreen> {
   void initState() {
     super.initState();
     _syncLocation(promptSettings: false);
+    if (!AppStateService.instance.isOffline &&
+        SupabaseAuthService.instance.hasSession &&
+        SupabaseAuthService.instance.isConfigured) {
+      IncidentSyncService.instance.refreshFromCloud();
+    }
   }
 
   @override
@@ -102,6 +110,17 @@ class _ReportScreenState extends State<ReportScreen> {
   }
 
   Future<void> _syncLocation({required bool promptSettings}) async {
+    final state = AppStateService.instance;
+    if (!promptSettings && !state.locationSharing) {
+      if (!mounted) return;
+      setState(() {
+        _currentPosition = null;
+        _locationName = 'Location sharing disabled in Profile (tap Update to fetch GPS)';
+        _isLoadingLocation = false;
+      });
+      return;
+    }
+
     final location = LocationService.instance;
     if (promptSettings) {
       await location.initOnAppStart(promptSettingsIfDisabled: true, forcePrompt: true);
@@ -129,32 +148,38 @@ class _ReportScreenState extends State<ReportScreen> {
   }
 
   Future<void> _submitReport() async {
+    final state = AppStateService.instance;
+    if (!state.hasPermission(AppPermission.reportIncident)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AuthorizationService.denialReason(
+              state.authorizationSubject,
+              AppPermission.reportIncident,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _isSubmitting = true);
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-    if (!mounted) return;
-
-    final state = AppStateService.instance;
-    final offline = state.isOffline;
     final desc = _descriptionController.text.trim();
-    final newItem = IncidentItem(
-      id: 'inc_${DateTime.now().millisecondsSinceEpoch}',
+    final created = await IncidentSyncService.instance.submitIncidentReport(
       type: _selectedType,
-      title: '${_selectedType.label} Reported',
       area: _locationName,
       description: desc.isEmpty ? 'Field alert reported via ResQ app.' : desc,
-      timestamp: 'Just now',
       location: _currentPosition ?? const LatLng(8.8932, 76.6141),
-      verification: VerificationStatus.community,
-      savedOffline: offline,
-      status: offline ? 'Queued Offline' : 'Submitted',
       photoPath: _imageFile?.path,
       photoGeoTag: _photoGeoTag,
     );
-    state.addIncident(newItem);
+    if (!mounted) return;
 
     setState(() => _isSubmitting = false);
+    if (created == null) return;
+    final notSent = created.savedOffline;
     final loc = AppLocalizations.of(context);
+    final c = context.resqColors;
 
     await showDialog<void>(
       context: context,
@@ -162,19 +187,27 @@ class _ReportScreenState extends State<ReportScreen> {
         title: Row(
           children: [
             Icon(
-              offline ? Icons.cloud_off_rounded : Icons.check_circle_rounded,
-              color: offline ? context.resqColors.riskMedium : context.resqColors.riskLow,
+              notSent ? Icons.schedule_send_rounded : Icons.check_circle_rounded,
+              color: notSent ? c.riskMedium : c.riskLow,
             ),
             const SizedBox(width: AppTokens.s8),
             Expanded(
-              child: Text(offline ? 'Saved Offline' : loc.translate('report_dispatched')),
+              child: Text(
+                context.tr(
+                  notSent
+                      ? 'Not sent — waiting for connection'
+                      : 'Report Submitted (Pending Review)',
+                ),
+              ),
             ),
           ],
         ),
         content: Text(
-          offline
-              ? 'No network detected. Your "${_selectedType.label}" report has been saved offline at $_locationName and will auto-sync when connectivity returns.'
-              : 'Emergency report for "${_selectedType.label}" has been logged at $_locationName. Nearby response units have been notified.',
+          notSent
+              ? (created.syncError != null && created.syncError!.isNotEmpty
+                  ? created.syncError!
+                  : 'Saved offline on device at $_locationName. It will auto-upload without duplicates once connected.')
+              : 'Your "${_selectedType.label}" report was received by Supabase at $_locationName and is awaiting authority verification.',
         ),
         actions: [
           TextButton(
@@ -209,9 +242,17 @@ class _ReportScreenState extends State<ReportScreen> {
     final state = AppStateService.instance;
 
     return AnimatedBuilder(
-      animation: state,
+      animation: Listenable.merge([state, IncidentSyncService.instance]),
       builder: (context, _) {
         final queued = state.incidents.where((i) => i.savedOffline).toList();
+        final currentUid = SupabaseAuthService.instance.session?.userId ?? '';
+        final myOrRecentReports = state.incidents
+            .where((i) =>
+                i.savedOffline ||
+                (currentUid.isNotEmpty && i.reporterId == currentUid) ||
+                (i.clientRequestId != null && i.clientRequestId!.isNotEmpty))
+            .take(5)
+            .toList();
         return Scaffold(
           appBar: UniversalHeader(title: loc.translate('report_incident'), showBackButton: true),
           body: SafeArea(
@@ -337,6 +378,93 @@ class _ReportScreenState extends State<ReportScreen> {
                     if (state.isOffline) ...[
                       const SizedBox(height: AppTokens.s8),
                       const Center(child: OfflineSavedBadge(label: 'Offline queue mode active')),
+                    ],
+                    if (myOrRecentReports.isNotEmpty) ...[
+                      const SizedBox(height: AppTokens.s24),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              context.tr('Your Submitted & Queued Reports'),
+                              style: theme.textTheme.titleSmall,
+                            ),
+                          ),
+                          if (!state.isOffline && SupabaseAuthService.instance.hasSession)
+                            TextButton.icon(
+                              onPressed: IncidentSyncService.instance.refreshFromCloud,
+                              icon: const Icon(Icons.refresh_rounded, size: 18),
+                              label: Text(context.tr('Refresh')),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AppTokens.s8),
+                      ...myOrRecentReports.map((item) {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: AppTokens.s8),
+                          child: ResqCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: AppTokens.s8,
+                                  runSpacing: AppTokens.s4,
+                                  children: [
+                                    VerifiedBadge(status: item.verification),
+                                    if (item.savedOffline)
+                                      const OfflineSavedBadge(
+                                        label: 'Not sent — waiting for connection',
+                                      ),
+                                    Chip(label: Text(context.tr(item.status))),
+                                  ],
+                                ),
+                                const SizedBox(height: AppTokens.s8),
+                                Text(item.title, style: theme.textTheme.titleSmall),
+                                Text(
+                                  '${item.area} • ${item.timestamp}',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                                if (item.assignedTeam != null &&
+                                    item.assignedTeam!.isNotEmpty) ...[
+                                  const SizedBox(height: AppTokens.s4),
+                                  Text(
+                                    '${context.tr('Assigned')}: ${item.assignedTeam}',
+                                    style: theme.textTheme.labelMedium,
+                                  ),
+                                ],
+                                if (item.rejectionReason != null &&
+                                    item.rejectionReason!.isNotEmpty) ...[
+                                  const SizedBox(height: AppTokens.s4),
+                                  Text(
+                                    '${context.tr('Note')}: ${item.rejectionReason}',
+                                    style: theme.textTheme.bodySmall
+                                        ?.copyWith(color: c.riskHighText),
+                                  ),
+                                ],
+                                if (item.syncError != null &&
+                                    item.syncError!.isNotEmpty) ...[
+                                  const SizedBox(height: AppTokens.s4),
+                                  Text(
+                                    item.syncError!,
+                                    style: theme.textTheme.bodySmall
+                                        ?.copyWith(color: c.riskMediumText),
+                                  ),
+                                ],
+                                if (item.savedOffline && !state.isOffline) ...[
+                                  const SizedBox(height: AppTokens.s8),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: OutlinedButton.icon(
+                                      onPressed: IncidentSyncService.instance.flushQueue,
+                                      icon: const Icon(Icons.sync_rounded, size: 18),
+                                      label: Text(context.tr('Retry Upload')),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
                     ],
                   ],
                 ),

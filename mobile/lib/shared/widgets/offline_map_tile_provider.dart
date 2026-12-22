@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:path_provider/path_provider.dart';
+import '../../core/config/app_config.dart';
 import '../../core/services/app_state_service.dart';
 
 /// Hybrid offline-first OpenStreetMap + topographic fallback [TileProvider]:
@@ -79,6 +81,39 @@ class _HybridOfflineTileImageProvider extends ImageProvider<_HybridOfflineTileIm
 
   static final HttpClient _httpClient = HttpClient()
     ..connectionTimeout = const Duration(seconds: 4);
+  static Future<Directory?>? _tileCacheDirFuture;
+
+  static Future<Directory?> _resolveCacheDir() {
+    return _tileCacheDirFuture ??= () async {
+      if (kIsWeb) return null;
+      final inTest = Platform.environment.containsKey('FLUTTER_TEST');
+      Directory baseDir;
+      if (inTest) {
+        baseDir = Directory.systemTemp;
+      } else {
+        try {
+          baseDir = await getApplicationSupportDirectory();
+        } catch (_) {
+          baseDir = Directory.systemTemp;
+        }
+      }
+      final tileDir = Directory(
+        '${baseDir.path}${Platform.pathSeparator}resq_osm_cache',
+      );
+      if (!await tileDir.exists()) {
+        await tileDir.create(recursive: true);
+      }
+      return tileDir;
+    }();
+  }
+
+  static bool _isValidPng(Uint8List bytes) {
+    return bytes.length > 8 &&
+        bytes[0] == 137 &&
+        bytes[1] == 80 &&
+        bytes[2] == 78 &&
+        bytes[3] == 71;
+  }
 
   const _HybridOfflineTileImageProvider({
     required this.x,
@@ -190,16 +225,19 @@ class _HybridOfflineTileImageProvider extends ImageProvider<_HybridOfflineTileIm
 
     // Tier 2: Persistent on-device cached OSM tiles from prior sessions
     File? cacheFile;
-    if (!kIsWeb) {
-      cacheFile = File(
-        '${Directory.systemTemp.path}${Platform.pathSeparator}resq_osm_cache'
-        '${Platform.pathSeparator}${key.z}_${key.x}_${key.y}.png',
-      );
+    if (!kIsWeb && AppConfig.current.features.liveMapTileCaching) {
       try {
-        if (await cacheFile.exists()) {
-          final bytes = await cacheFile.readAsBytes();
-          if (bytes.isNotEmpty) {
-            return await _decodeBytes(bytes, decode);
+        final cacheDir = await _resolveCacheDir();
+        if (cacheDir != null) {
+          cacheFile = File(
+            '${cacheDir.path}${Platform.pathSeparator}${key.z}_${key.x}_${key.y}.png',
+          );
+          if (await cacheFile.exists()) {
+            final bytes = await cacheFile.readAsBytes();
+            if (_isValidPng(bytes)) {
+              return await _decodeBytes(bytes, decode);
+            }
+            await cacheFile.delete();
           }
         }
       } catch (_) {
@@ -208,7 +246,10 @@ class _HybridOfflineTileImageProvider extends ImageProvider<_HybridOfflineTileIm
     }
 
     // Tier 3: Live OpenStreetMap tile fetch when online, saved offline for reuse
-    if (key.allowNetworkFetch && key.z >= 10 && key.z <= 17) {
+    if (key.allowNetworkFetch &&
+        AppConfig.current.features.liveMapTileCaching &&
+        key.z >= 10 &&
+        key.z <= 17) {
       try {
         final uri = Uri.https('tile.openstreetmap.org', '/${key.z}/${key.x}/${key.y}.png');
         final req = await _httpClient.getUrl(uri).timeout(const Duration(seconds: 4));
@@ -216,7 +257,7 @@ class _HybridOfflineTileImageProvider extends ImageProvider<_HybridOfflineTileIm
         final resp = await req.close().timeout(const Duration(seconds: 4));
         if (resp.statusCode == 200) {
           final bytes = await consolidateHttpClientResponseBytes(resp);
-          if (bytes.isNotEmpty) {
+          if (_isValidPng(bytes)) {
             if (cacheFile != null) {
               cacheFile.parent.create(recursive: true).then((_) {
                 cacheFile?.writeAsBytes(bytes, flush: false);

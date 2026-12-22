@@ -7,7 +7,7 @@ import '../../../shared/widgets/offline_map_tile_provider.dart';
 import '../../../shared/widgets/resq_card.dart';
 import '../../../shared/widgets/state_views.dart';
 
-class LocationSelectorCard extends StatelessWidget {
+class LocationSelectorCard extends StatefulWidget {
   final LatLng? currentPosition;
   final String locationName;
   final bool isLoadingLocation;
@@ -22,10 +22,43 @@ class LocationSelectorCard extends StatelessWidget {
   });
 
   @override
+  State<LocationSelectorCard> createState() => _LocationSelectorCardState();
+}
+
+class _LocationSelectorCardState extends State<LocationSelectorCard> {
+  final MapController _mapController = MapController();
+
+  @override
+  void dispose() {
+    _mapController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant LocationSelectorCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextPos = widget.currentPosition;
+    if (nextPos != null &&
+        !widget.isLoadingLocation &&
+        oldWidget.currentPosition != null &&
+        nextPos != oldWidget.currentPosition) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        try {
+          _mapController.move(nextPos, 15.0);
+        } catch (_) {
+          // Ignore if FlutterMap has not attached its controller yet.
+        }
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final loc = AppLocalizations.of(context);
+    final pos = widget.currentPosition;
 
     return ResqCard(
       child: Column(
@@ -37,7 +70,7 @@ class LocationSelectorCard extends StatelessWidget {
                 child: Text(loc.translate('current_location'), style: theme.textTheme.titleSmall),
               ),
               TextButton.icon(
-                onPressed: onUpdateLocation,
+                onPressed: widget.onUpdateLocation,
                 icon: const Icon(Icons.my_location_rounded, size: 18),
                 label: Text(loc.translate('update')),
               ),
@@ -50,20 +83,21 @@ class LocationSelectorCard extends StatelessWidget {
               height: 160,
               width: double.infinity,
               color: cs.surfaceContainerHigh,
-              child: isLoadingLocation
+              child: widget.isLoadingLocation
                   ? const Center(child: SkeletonBox(height: 160))
-                  : currentPosition == null
+                  : pos == null
                       ? Center(
                           child: TextButton.icon(
-                            onPressed: onUpdateLocation,
+                            onPressed: widget.onUpdateLocation,
                             icon: const Icon(Icons.refresh_rounded),
                             label: Text(loc.translate('could_not_load_map')),
                           ),
                         )
                       : RepaintBoundary(
                           child: FlutterMap(
+                            mapController: _mapController,
                             options: MapOptions(
-                              initialCenter: currentPosition!,
+                              initialCenter: pos,
                               initialZoom: 15.0,
                             ),
                             children: [
@@ -71,7 +105,7 @@ class LocationSelectorCard extends StatelessWidget {
                               MarkerLayer(
                                 markers: [
                                   Marker(
-                                    point: currentPosition!,
+                                    point: pos,
                                     width: 40,
                                     height: 40,
                                     child: Icon(Icons.location_on_rounded, color: cs.error, size: 36),
@@ -88,7 +122,7 @@ class LocationSelectorCard extends StatelessWidget {
             children: [
               Icon(Icons.pin_drop_outlined, size: 18, color: cs.primary),
               const SizedBox(width: AppTokens.s8),
-              Expanded(child: Text(locationName, style: theme.textTheme.bodyMedium)),
+              Expanded(child: Text(widget.locationName, style: theme.textTheme.bodyMedium)),
             ],
           ),
         ],

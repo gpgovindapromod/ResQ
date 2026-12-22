@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/supabase_auth_service.dart';
 import '../../core/theme/app_theme.dart';
 
 /// Elevated crisp card used consistently across ResQ screens with soft shadow and hairline border.
@@ -366,7 +368,29 @@ Future<void> showResqRolePickerSheet(
         ],
         const SizedBox(height: AppTokens.s12),
         ...UserRole.values.map((role) {
-          final selected = AppStateService.instance.role == role;
+          final state = AppStateService.instance;
+          final selected = state.role == role;
+          final isPrivileged =
+              role == UserRole.volunteer ||
+              role == UserRole.ngoRelief ||
+              role == UserRole.authority;
+          final hasCloudSession = SupabaseAuthService.instance.hasSession;
+          final cloudAllowed = !hasCloudSession ||
+              SupabaseAuthService.instance.isRolePermittedForCloudUser(role);
+          final blockedGuest = AuthService.isGuestSync && role != UserRole.citizen;
+          final isPending = hasCloudSession &&
+              state.requestedRole == role &&
+              state.verificationStatus == 'pending';
+
+          String roleSubtitle = ctx.tr(role.summary);
+          if (blockedGuest) {
+            roleSubtitle = ctx.tr('Sign in with a verified account to switch roles.');
+          } else if (isPending) {
+            roleSubtitle = ctx.tr('Verification pending admin approval.');
+          } else if (hasCloudSession && isPrivileged && !cloudAllowed) {
+            roleSubtitle = ctx.tr('Requires organization/authority verification approval.');
+          }
+
           return Padding(
             padding: const EdgeInsets.only(bottom: AppTokens.s8),
             child: ListTile(
@@ -375,11 +399,31 @@ Future<void> showResqRolePickerSheet(
               tileColor: selected ? cs.primaryContainer : cs.surfaceContainerLow,
               leading: Icon(role.icon, color: selected ? cs.onPrimaryContainer : cs.primary),
               title: Text(ctx.tr(role.label), style: theme.textTheme.titleSmall),
-              subtitle: Text(ctx.tr(role.summary), style: theme.textTheme.bodySmall),
-              trailing: selected ? Icon(Icons.check_circle_rounded, color: cs.primary) : null,
-              onTap: () {
-                AppStateService.instance.setRole(role);
-                Navigator.pop(ctx);
+              subtitle: Text(roleSubtitle, style: theme.textTheme.bodySmall),
+              trailing: selected
+                  ? Icon(Icons.check_circle_rounded, color: cs.primary)
+                  : (hasCloudSession && isPrivileged && !cloudAllowed
+                      ? Icon(Icons.verified_user_outlined, color: cs.secondary)
+                      : null),
+              onTap: () async {
+                if (blockedGuest) {
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        ctx.tr('Emergency Guest sessions are restricted to Citizen tools. Please sign in to switch roles.'),
+                      ),
+                    ),
+                  );
+                  return;
+                }
+                if (hasCloudSession && isPrivileged && !cloudAllowed) {
+                  Navigator.pop(ctx);
+                  await _showRoleVerificationDialog(context, role);
+                  return;
+                }
+                await state.setRole(role);
+                if (ctx.mounted) Navigator.pop(ctx);
               },
             ),
           );
@@ -387,4 +431,85 @@ Future<void> showResqRolePickerSheet(
       ],
     ),
   );
+}
+
+Future<void> _showRoleVerificationDialog(BuildContext context, UserRole targetRole) async {
+  final orgCtrl = TextEditingController(text: AppStateService.instance.roleDetail);
+  final regCtrl = TextEditingController();
+  final notesCtrl = TextEditingController();
+  final loc = AppLocalizations.of(context);
+  await showDialog<void>(
+    context: context,
+    builder: (dlgCtx) => AlertDialog(
+      title: Text(loc.tr('Request ${targetRole.label} Verification')),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              loc.tr(
+                'Elevated Authority and NGO roles must be verified before dashboard privileges are unlocked.',
+              ),
+            ),
+            const SizedBox(height: AppTokens.s12),
+            TextField(
+              controller: orgCtrl,
+              decoration: InputDecoration(
+                labelText: loc.tr('Organization / Department Name'),
+              ),
+            ),
+            const SizedBox(height: AppTokens.s12),
+            TextField(
+              controller: regCtrl,
+              decoration: InputDecoration(
+                labelText: loc.tr('Jurisdiction / Registration ID'),
+              ),
+            ),
+            const SizedBox(height: AppTokens.s12),
+            TextField(
+              controller: notesCtrl,
+              maxLines: 2,
+              decoration: InputDecoration(
+                labelText: loc.tr('Official Contact or Notes'),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dlgCtx),
+          child: Text(loc.translate('cancel')),
+        ),
+        FilledButton(
+          onPressed: () async {
+            final org = orgCtrl.text.trim();
+            if (org.isEmpty) return;
+            Navigator.pop(dlgCtx);
+            final ok = await SupabaseAuthService.instance.submitRoleVerificationRequest(
+              requestedRole: targetRole,
+              organizationName: org,
+              jurisdictionOrRegNo: regCtrl.text,
+              supportingNotes: notesCtrl.text,
+            );
+            if (!context.mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  ok
+                      ? loc.tr('Verification request submitted for admin approval.')
+                      : loc.tr('Could not submit verification request right now.'),
+                ),
+              ),
+            );
+          },
+          child: Text(loc.tr('Submit Request')),
+        ),
+      ],
+    ),
+  );
+  orgCtrl.dispose();
+  regCtrl.dispose();
+  notesCtrl.dispose();
 }

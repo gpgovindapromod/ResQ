@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../auth/rbac.dart';
 import '../config/app_config.dart';
 import '../models/app_models.dart';
 import '../network/api_client.dart';
@@ -44,23 +46,57 @@ class SupabaseSession {
   final String refreshToken;
   final String userId;
   final String email;
+  final int? expiresAtEpochSeconds;
 
   const SupabaseSession({
     required this.accessToken,
     required this.refreshToken,
     required this.userId,
     required this.email,
+    this.expiresAtEpochSeconds,
   });
+
+  static int? _extractJwtExpiry(String token) {
+    final parts = token.split('.');
+    if (parts.length != 3) return null;
+    try {
+      final normalized = base64Url.normalize(parts[1]);
+      final payload = jsonDecode(utf8.decode(base64Url.decode(normalized)));
+      if (payload is Map<String, dynamic> && payload['exp'] is num) {
+        return (payload['exp'] as num).toInt();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// True when an explicit expiration timestamp exists and is within 30s of expiry.
+  bool get isExpired {
+    final exp = expiresAtEpochSeconds;
+    if (exp == null) return false;
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    return nowSec >= (exp - 30);
+  }
 
   factory SupabaseSession.fromJson(Map<String, dynamic> json) {
     final user = json['user'] is Map<String, dynamic>
         ? json['user'] as Map<String, dynamic>
         : const <String, dynamic>{};
+    final access = (json['access_token'] as String? ?? '').trim();
+    int? expiresAt;
+    if (json['expires_at'] is num) {
+      expiresAt = (json['expires_at'] as num).toInt();
+    } else if (json['expires_in'] is num) {
+      expiresAt = (DateTime.now().millisecondsSinceEpoch ~/ 1000) +
+          (json['expires_in'] as num).toInt();
+    } else if (access.isNotEmpty) {
+      expiresAt = _extractJwtExpiry(access);
+    }
     return SupabaseSession(
-      accessToken: (json['access_token'] as String? ?? '').trim(),
+      accessToken: access,
       refreshToken: (json['refresh_token'] as String? ?? '').trim(),
       userId: (json['user_id'] as String? ?? user['id'] as String? ?? '').trim(),
       email: (json['email'] as String? ?? user['email'] as String? ?? '').trim(),
+      expiresAtEpochSeconds: expiresAt,
     );
   }
 
@@ -69,6 +105,7 @@ class SupabaseSession {
         'refresh_token': refreshToken,
         'user_id': userId,
         'email': email,
+        if (expiresAtEpochSeconds != null) 'expires_at': expiresAtEpochSeconds,
       };
 }
 
@@ -84,6 +121,10 @@ class SupabaseUserProfile {
   final String emergencyContact;
   final String bloodGroup;
   final UserRole role;
+  final UserRole? requestedRole;
+  final AccountStatus accountStatus;
+  final String verificationStatus;
+  final String organizationId;
   final String roleDetail;
   final String avatarUrl;
   final bool emailVerified;
@@ -105,6 +146,10 @@ class SupabaseUserProfile {
     this.emergencyContact = '',
     this.bloodGroup = 'Unknown',
     required this.role,
+    this.requestedRole,
+    this.accountStatus = AccountStatus.active,
+    this.verificationStatus = 'not_required',
+    this.organizationId = '',
     this.roleDetail = '',
     this.avatarUrl = '',
     this.emailVerified = false,
@@ -117,6 +162,9 @@ class SupabaseUserProfile {
     this.offlineData = true,
   });
 
+  bool get isPrivilegedRoleVerified =>
+      verificationStatus == 'verified' && accountStatus == AccountStatus.active;
+
   SupabaseUserProfile copyWith({
     String? id,
     String? fullName,
@@ -127,6 +175,10 @@ class SupabaseUserProfile {
     String? emergencyContact,
     String? bloodGroup,
     UserRole? role,
+    UserRole? requestedRole,
+    AccountStatus? accountStatus,
+    String? verificationStatus,
+    String? organizationId,
     String? roleDetail,
     String? avatarUrl,
     bool? emailVerified,
@@ -148,6 +200,10 @@ class SupabaseUserProfile {
       emergencyContact: emergencyContact ?? this.emergencyContact,
       bloodGroup: bloodGroup ?? this.bloodGroup,
       role: role ?? this.role,
+      requestedRole: requestedRole ?? this.requestedRole,
+      accountStatus: accountStatus ?? this.accountStatus,
+      verificationStatus: verificationStatus ?? this.verificationStatus,
+      organizationId: organizationId ?? this.organizationId,
       roleDetail: roleDetail ?? this.roleDetail,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       emailVerified: emailVerified ?? this.emailVerified,
@@ -167,6 +223,13 @@ class SupabaseUserProfile {
       (r) => r.key == roleKey,
       orElse: () => UserRole.citizen,
     );
+    final rawReqRole = (json['requested_role'] as String? ?? '').trim();
+    final matchedRequestedRole = rawReqRole.isEmpty
+        ? null
+        : UserRole.values.cast<UserRole?>().firstWhere(
+            (r) => r?.key == rawReqRole,
+            orElse: () => null,
+          );
     final phone = (json['phone'] as String? ?? '').trim();
     final contact = (json['contact'] as String? ?? phone).trim();
     return SupabaseUserProfile(
@@ -179,6 +242,10 @@ class SupabaseUserProfile {
       emergencyContact: (json['emergency_contact'] as String? ?? '').trim(),
       bloodGroup: (json['blood_group'] as String? ?? 'Unknown').trim(),
       role: matchedRole,
+      requestedRole: matchedRequestedRole,
+      accountStatus: AccountStatus.fromKey(json['account_status'] as String?),
+      verificationStatus: (json['verification_status'] as String? ?? 'not_required').trim(),
+      organizationId: (json['organization_id'] as String? ?? '').trim(),
       roleDetail: (json['role_detail'] as String? ?? '').trim(),
       avatarUrl: (json['avatar_url'] as String? ?? '').trim(),
       emailVerified: json['email_verified'] as bool? ?? false,
@@ -202,6 +269,10 @@ class SupabaseUserProfile {
         'emergency_contact': emergencyContact,
         'blood_group': bloodGroup,
         'role': role.key,
+        if (requestedRole != null) 'requested_role': requestedRole!.key,
+        'account_status': accountStatus.key,
+        'verification_status': verificationStatus,
+        if (organizationId.isNotEmpty) 'organization_id': organizationId,
         'role_detail': roleDetail,
         'avatar_url': avatarUrl,
         'email_verified': emailVerified,
@@ -239,9 +310,14 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
   SupabaseAuthService._();
   static final SupabaseAuthService instance = SupabaseAuthService._();
 
-  static const String _sessionPrefsKey = 'supabase_session_v1';
-  static const String _profilePrefsKey = 'supabase_profile_v1';
+  static const String _legacySessionPrefsKey = 'supabase_session_v1';
+  static const String _legacyProfilePrefsKey = 'supabase_profile_v1';
+  static const String _secureSessionKey = 'resq_supabase_session_v1';
+  static const String _secureProfileKey = 'resq_supabase_profile_v1';
 
+  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(resetOnError: true),
+  );
   SupabaseHttpTransport? _testTransport;
   HttpClient? _httpClient;
   SupabaseSession? _session;
@@ -252,6 +328,19 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
   SupabaseUserProfile? get cachedProfile => _cachedProfile;
   bool get isConfigured => AppConfig.current.hasConfiguredSupabase;
   bool get hasSession => _session != null && _session!.accessToken.isNotEmpty;
+  bool get hasValidSession => hasSession && !_session!.isExpired;
+
+  /// Returns true when the server-returned profile permits [targetRole].
+  bool isRolePermittedForCloudUser(UserRole targetRole) {
+    if (targetRole == UserRole.citizen || targetRole == UserRole.donor) {
+      return _cachedProfile?.accountStatus != AccountStatus.suspended;
+    }
+    final profile = _cachedProfile;
+    if (profile == null) return false;
+    return profile.role == targetRole &&
+        profile.accountStatus == AccountStatus.active &&
+        profile.verificationStatus == 'verified';
+  }
 
   /// Normalizes an entered email or phone identifier for password login.
   static String normalizeLoginEmail(String contact) {
@@ -289,7 +378,20 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
   Future<void> init() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final rawSession = prefs.getString(_sessionPrefsKey);
+
+      // Migrate any legacy plaintext tokens from SharedPreferences to secure storage and delete legacy keys.
+      var rawSession = await _secureStorage.read(key: _secureSessionKey);
+      if (rawSession == null || rawSession.isEmpty) {
+        final legacySession = prefs.getString(_legacySessionPrefsKey);
+        if (legacySession != null && legacySession.isNotEmpty) {
+          await _secureStorage.write(key: _secureSessionKey, value: legacySession);
+          rawSession = legacySession;
+        }
+      }
+      if (prefs.containsKey(_legacySessionPrefsKey)) {
+        await prefs.remove(_legacySessionPrefsKey);
+      }
+
       if (rawSession != null && rawSession.isNotEmpty) {
         final decoded = jsonDecode(rawSession);
         if (decoded is Map<String, dynamic>) {
@@ -299,7 +401,19 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
           }
         }
       }
-      final rawProfile = prefs.getString(_profilePrefsKey);
+
+      var rawProfile = await _secureStorage.read(key: _secureProfileKey);
+      if (rawProfile == null || rawProfile.isEmpty) {
+        final legacyProfile = prefs.getString(_legacyProfilePrefsKey);
+        if (legacyProfile != null && legacyProfile.isNotEmpty) {
+          await _secureStorage.write(key: _secureProfileKey, value: legacyProfile);
+          rawProfile = legacyProfile;
+        }
+      }
+      if (prefs.containsKey(_legacyProfilePrefsKey)) {
+        await prefs.remove(_legacyProfilePrefsKey);
+      }
+
       if (rawProfile != null && rawProfile.isNotEmpty) {
         final decoded = jsonDecode(rawProfile);
         if (decoded is Map<String, dynamic>) {
@@ -310,16 +424,43 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
     } catch (_) {}
   }
 
+  /// Validates the restored session on startup, refreshing expired tokens when online.
+  /// Returns true if a usable session remains active (or offline with a refresh token).
+  Future<bool> restoreAndValidateSession({required bool isOffline}) async {
+    final active = _session;
+    if (active == null || active.accessToken.isEmpty) {
+      return false;
+    }
+    if (!active.isExpired) {
+      return true;
+    }
+    if (active.refreshToken.isEmpty) {
+      await clearTokens();
+      return false;
+    }
+    if (isOffline || !isConfigured) {
+      // Offline with expired JWT: retain refresh token for later online refresh,
+      // but report false so online APIs don't treat the expired JWT as live.
+      return false;
+    }
+    final refreshed = await refreshAccessToken();
+    return refreshed != null && refreshed.isNotEmpty;
+  }
+
   Future<void> _persistSession(SupabaseSession? session) async {
     _session = session;
     notifyListeners();
     try {
-      final prefs = await SharedPreferences.getInstance();
       if (session == null) {
-        await prefs.remove(_sessionPrefsKey);
+        await _secureStorage.delete(key: _secureSessionKey);
       } else {
-        await prefs.setString(_sessionPrefsKey, jsonEncode(session.toJson()));
+        await _secureStorage.write(
+          key: _secureSessionKey,
+          value: jsonEncode(session.toJson()),
+        );
       }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_legacySessionPrefsKey);
     } catch (_) {}
   }
 
@@ -327,12 +468,16 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
     _cachedProfile = profile;
     notifyListeners();
     try {
-      final prefs = await SharedPreferences.getInstance();
       if (profile == null) {
-        await prefs.remove(_profilePrefsKey);
+        await _secureStorage.delete(key: _secureProfileKey);
       } else {
-        await prefs.setString(_profilePrefsKey, jsonEncode(profile.toJson()));
+        await _secureStorage.write(
+          key: _secureProfileKey,
+          value: jsonEncode(profile.toJson()),
+        );
       }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_legacyProfilePrefsKey);
     } catch (_) {}
   }
 
@@ -352,7 +497,7 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
   }) async {
     final config = AppConfig.current;
     if (!config.hasConfiguredSupabase) {
-      throw const SupabaseAuthException('Supabase cloud URL and anon key are not configured.');
+      throw const SupabaseAuthException('Cloud authentication is currently unavailable.');
     }
 
     final apiKey = config.supabaseAnonKey.trim();
@@ -436,6 +581,10 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
     final cleanRoleDetail = roleDetail.trim();
     final primaryContact = cleanPhone.isNotEmpty ? cleanPhone : cleanEmail;
 
+    final requiresVerification =
+        role == UserRole.volunteer ||
+        role == UserRole.ngoRelief ||
+        role == UserRole.authority;
     final draftProfile = SupabaseUserProfile(
       id: '',
       fullName: cleanName,
@@ -445,7 +594,11 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
       area: cleanArea,
       emergencyContact: cleanEmergency,
       bloodGroup: cleanBlood,
-      role: role,
+      role: requiresVerification ? UserRole.citizen : role,
+      requestedRole: requiresVerification ? role : null,
+      accountStatus:
+          requiresVerification ? AccountStatus.pending : AccountStatus.active,
+      verificationStatus: requiresVerification ? 'pending' : 'not_required',
       roleDetail: cleanRoleDetail,
     );
     _pendingSignupProfile = draftProfile;
@@ -479,7 +632,7 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
 
     final decoded = jsonDecode(res.body);
     if (decoded is! Map<String, dynamic>) {
-      throw const SupabaseAuthException('Unexpected response from Supabase Auth.');
+      throw const SupabaseAuthException('Unexpected authentication response. Please try again.');
     }
 
     final parsedSession = SupabaseSession.fromJson(decoded);
@@ -630,12 +783,12 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
 
     final decoded = jsonDecode(res.body);
     if (decoded is! Map<String, dynamic>) {
-      throw const SupabaseAuthException('Unexpected login response from Supabase.');
+      throw const SupabaseAuthException('Unexpected login response. Please try again.');
     }
 
     final parsedSession = SupabaseSession.fromJson(decoded);
     if (parsedSession.accessToken.isEmpty || parsedSession.userId.isEmpty) {
-      throw const SupabaseAuthException('Supabase did not return an active user session.');
+      throw const SupabaseAuthException('Could not start user session. Please try again.');
     }
     await _persistSession(parsedSession);
 
@@ -666,6 +819,10 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
   }
 
   static const List<String> _optionalSchemaColumns = [
+    'requested_role',
+    'account_status',
+    'verification_status',
+    'organization_id',
     'role_detail',
     'avatar_url',
     'emergency_alerts',
@@ -785,17 +942,136 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
     return publicUrl;
   }
 
-  /// Pushes changed profile fields & general settings to `public.profiles`.
+  /// Submits a Volunteer, NGO, or Authority verification application to
+  /// `public.role_verification_requests` instead of mutating `profiles.role`.
+  Future<bool> submitRoleVerificationRequest({
+    required UserRole requestedRole,
+    required String organizationName,
+    String jurisdictionOrRegNo = '',
+    String supportingNotes = '',
+  }) async {
+    if (requestedRole != UserRole.volunteer &&
+        requestedRole != UserRole.ngoRelief &&
+        requestedRole != UserRole.authority) {
+      return false;
+    }
+    final active = _session;
+    if (!isConfigured || active == null || active.userId.isEmpty) {
+      return false;
+    }
+
+    try {
+      final res = await _sendAuthorized(
+        'POST',
+        _buildUri('/rest/v1/role_verification_requests'),
+        extraHeaders: const {'Prefer': 'return=representation'},
+        body: {
+          'user_id': active.userId,
+          'requested_role': requestedRole.key,
+          'organization_name': organizationName.trim(),
+          'jurisdiction_or_reg_no': jurisdictionOrRegNo.trim(),
+          'supporting_notes': supportingNotes.trim(),
+          'status': 'pending',
+        },
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        if (_cachedProfile != null) {
+          await _persistProfile(
+            _cachedProfile!.copyWith(
+              requestedRole: requestedRole,
+              accountStatus: AccountStatus.pending,
+              verificationStatus: 'pending',
+            ),
+          );
+        }
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// Trusted Authority RPC: reviews a pending Volunteer/NGO/Authority application.
+  Future<bool> reviewRoleVerificationRequest({
+    required String requestId,
+    required bool approve,
+    String reviewerNote = '',
+    String organizationName = '',
+  }) async {
+    final active = _session;
+    if (!isConfigured || active == null || active.userId.isEmpty) return false;
+    try {
+      final res = await _sendAuthorized(
+        'POST',
+        _buildUri('/rest/v1/rpc/approve_role_verification'),
+        body: {
+          'p_request_id': requestId,
+          'p_approve': approve,
+          'p_reviewer_note': reviewerNote,
+          'p_organization_name': organizationName,
+        },
+      );
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {}
+    return false;
+  }
+
+  /// Trusted Authority RPC: updates another user's `account_status` (e.g. suspend/reactivate).
+  Future<bool> setUserAccountStatus({
+    required String targetUserId,
+    required AccountStatus status,
+    String reason = '',
+  }) async {
+    final active = _session;
+    if (!isConfigured || active == null || active.userId.isEmpty) return false;
+    try {
+      final res = await _sendAuthorized(
+        'POST',
+        _buildUri('/rest/v1/rpc/set_user_account_status'),
+        body: {
+          'p_target_user_id': targetUserId,
+          'p_status': status.key,
+          'p_reason': reason,
+        },
+      );
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {}
+    return false;
+  }
+
+  /// Fetches immutable audit logs (enforced server-side by Authority-only RLS).
+  Future<List<Map<String, dynamic>>> fetchAuditLogs({int limit = 25}) async {
+    final active = _session;
+    if (!isConfigured || active == null || active.userId.isEmpty) return const [];
+    try {
+      final res = await _sendAuthorized(
+        'GET',
+        _buildUri('/rest/v1/audit_logs', {
+          'select': '*',
+          'order': 'created_at.desc',
+          'limit': '$limit',
+        }),
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is List) {
+          return decoded.whereType<Map<String, dynamic>>().toList();
+        }
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  /// Pushes safe profile preferences to `public.profiles`.
+  /// Never sends `role`, `account_status`, `verification_status`, `organization_id`,
+  /// or `email_verified` — those are server-controlled and blocked by DB triggers.
   Future<bool> syncProfile({
     String? fullName,
     String? phone,
     String? area,
     String? emergencyContact,
     String? bloodGroup,
-    UserRole? role,
     String? roleDetail,
     String? avatarUrl,
-    bool? emailVerified,
     bool? locationSharing,
     bool? emergencyAlerts,
     bool? nearbyAlerts,
@@ -814,10 +1090,8 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
       if (area != null && area.trim().isNotEmpty) 'area': area.trim(),
       if (emergencyContact != null) 'emergency_contact': emergencyContact.trim(),
       if (bloodGroup != null && bloodGroup.trim().isNotEmpty) 'blood_group': bloodGroup.trim(),
-      if (role != null) 'role': role.key,
       if (roleDetail != null) 'role_detail': roleDetail.trim(),
       if (avatarUrl != null) 'avatar_url': avatarUrl.trim(),
-      'email_verified': ?emailVerified,
       'location_sharing': ?locationSharing,
       'emergency_alerts': ?emergencyAlerts,
       'nearby_alerts': ?nearbyAlerts,
@@ -877,15 +1151,39 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
     }
   }
 
+  /// Executes an authenticated Supabase REST/RPC request, transparently refreshing
+  /// expired access tokens when possible.
+  Future<SupabaseHttpResponse> sendAuthenticatedRest(
+    String method,
+    String path, {
+    Map<String, String>? queryParameters,
+    Map<String, String>? extraHeaders,
+    Object? body,
+  }) {
+    return _sendAuthorized(
+      method,
+      _buildUri(path, queryParameters),
+      extraHeaders: extraHeaders,
+      body: body,
+    );
+  }
+
   Future<SupabaseHttpResponse> _sendAuthorized(
     String method,
     Uri uri, {
     Map<String, String>? extraHeaders,
     Object? body,
   }) async {
-    final current = _session;
+    var current = _session;
     if (current == null) {
       throw const SupabaseAuthException('Not signed in.');
+    }
+    if (current.isExpired && current.refreshToken.isNotEmpty) {
+      await refreshAccessToken();
+      current = _session;
+      if (current == null) {
+        throw const SupabaseAuthException('Session expired. Please sign in again.');
+      }
     }
     var res = await _sendRaw(
       method,
@@ -951,6 +1249,7 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
                   : current.refreshToken,
               userId: updated.userId.isNotEmpty ? updated.userId : current.userId,
               email: updated.email.isNotEmpty ? updated.email : current.email,
+              expiresAtEpochSeconds: updated.expiresAtEpochSeconds,
             );
             await _persistSession(preserved);
             return preserved.accessToken;

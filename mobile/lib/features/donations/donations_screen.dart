@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/auth/rbac.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/models/app_models.dart';
 import '../../core/services/app_state_service.dart';
@@ -62,16 +63,24 @@ class DonationsScreen extends StatelessWidget {
                   const SizedBox(height: AppTokens.s16),
                   FilledButton.icon(
                     onPressed: () {
-                      AppStateService.instance.pledgeDonation(campaign.id, selectedAmount);
+                      final state = AppStateService.instance;
+                      final ok = state.pledgeDonation(campaign.id, selectedAmount);
                       Navigator.pop(ctx);
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text(context.tr('Mock pledge ₹$selectedAmount recorded for ${campaign.title}')),
+                          content: Text(
+                            ok
+                                ? context.tr('Pledge of ₹$selectedAmount recorded for ${campaign.title}')
+                                : AuthorizationService.denialReason(
+                                    state.authorizationSubject,
+                                    AppPermission.pledgeDonation,
+                                  ),
+                          ),
                         ),
                       );
                     },
                     icon: const Icon(Icons.favorite_rounded, size: 18),
-                    label: Text(ctx.tr('Pledge ₹$selectedAmount (Mock)')),
+                    label: Text(ctx.tr('Pledge ₹$selectedAmount')),
                   ),
                 ],
               ),
@@ -164,7 +173,9 @@ class DonationsScreen extends StatelessWidget {
                           SizedBox(
                             width: double.infinity,
                             child: FilledButton(
-                              onPressed: () => _showContributeSheet(context, campaign),
+                              onPressed: state.hasPermission(AppPermission.pledgeDonation)
+                                  ? () => _showContributeSheet(context, campaign)
+                                  : null,
                               child: Text(context.tr('Donate Now')),
                             ),
                           ),
