@@ -322,6 +322,8 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
   HttpClient? _httpClient;
   SupabaseSession? _session;
   SupabaseUserProfile? _cachedProfile;
+  bool _profileMissing = false;
+  Future<String?>? _refreshing;
   SupabaseUserProfile? _pendingSignupProfile;
 
   SupabaseSession? get session => _session;
@@ -811,7 +813,9 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
         roleDetail: (meta['role_detail'] as String? ?? '').trim(),
         emailVerified: true,
       );
-      profile = await _upsertProfile(fallbackProfile) ?? fallbackProfile;
+      profile = _profileMissing
+          ? await _upsertProfile(fallbackProfile) ?? fallbackProfile
+          : fallbackProfile;
     }
 
     await _persistProfile(profile);
@@ -883,6 +887,7 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
 
   /// Fetches the currently signed-in user's row from `public.profiles`.
   Future<SupabaseUserProfile?> fetchProfile() async {
+    _profileMissing = false;
     final active = _session;
     if (!isConfigured || active == null || active.userId.isEmpty) return null;
     try {
@@ -895,6 +900,7 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
       );
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final decoded = jsonDecode(res.body);
+        _profileMissing = decoded is List && decoded.isEmpty;
         if (decoded is List && decoded.isNotEmpty && decoded.first is Map<String, dynamic>) {
           final loaded = SupabaseUserProfile.fromJson(decoded.first as Map<String, dynamic>);
           await _persistProfile(loaded);
@@ -932,8 +938,6 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
       body: bytes,
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      // Log URI (no secrets/tokens) + status + response body for diagnosis.
-      debugPrint('[ResQ Avatar] POST $uploadUri -> ${res.statusCode}: ${res.body}');
       throw SupabaseAuthException(
         _extractErrorMessage(res, 'Could not upload profile photo (${res.statusCode}).'),
         statusCode: res.statusCode,
@@ -942,6 +946,9 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
 
     final publicUrl = _buildUri('/storage/v1/object/public/avatars/$objectPath').toString();
     await syncProfile(avatarUrl: publicUrl);
+    if (_cachedProfile?.avatarUrl != publicUrl) {
+      throw const SupabaseAuthException('Photo uploaded, but profile was not updated.');
+    }
     return publicUrl;
   }
 
@@ -1229,7 +1236,10 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
   Future<String?> getAccessToken() async => _session?.accessToken;
 
   @override
-  Future<String?> refreshAccessToken() async {
+  Future<String?> refreshAccessToken() =>
+      _refreshing ??= _doRefresh().whenComplete(() => _refreshing = null);
+
+  Future<String?> _doRefresh() async {
     final current = _session;
     if (!isConfigured || current == null || current.refreshToken.isEmpty) {
       return null;
