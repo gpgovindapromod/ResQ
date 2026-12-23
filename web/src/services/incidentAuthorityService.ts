@@ -1,23 +1,30 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
+import { fastApiRequest, isFastApiConfigured } from '../lib/apiClient';
 import type { IncidentRecord, IncidentReviewAction } from '../types/incidents';
 
 export class IncidentAuthorityService {
   constructor(private readonly client: SupabaseClient) {}
 
   async fetchIncidents(): Promise<IncidentRecord[]> {
-    const { data, error } = await this.client
-      .from('incidents')
-      .select(
-        '*, reporter:profiles!incidents_reporter_id_fkey(id,full_name,phone,area)',
-      )
-      .order('created_at', { ascending: false })
-      .limit(100);
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    const rows = (data as IncidentRecord[] | null) ?? [];
+    const rows = isFastApiConfigured
+      ? await fastApiRequest<IncidentRecord[]>(
+          this.client,
+          'GET',
+          '/api/v1/incidents',
+        )
+      : await (async () => {
+          const { data, error } = await this.client
+            .from('incidents')
+            .select(
+              '*, reporter:profiles!incidents_reporter_id_fkey(id,full_name,phone,area)',
+            )
+            .order('created_at', { ascending: false })
+            .limit(100);
+          if (error) {
+            throw new Error(error.message);
+          }
+          return (data as IncidentRecord[] | null) ?? [];
+        })();
     const allPaths = Array.from(
       new Set(
         rows.flatMap((row) => {
@@ -67,6 +74,18 @@ export class IncidentAuthorityService {
     assignedTeam = '',
     note = '',
   ): Promise<IncidentRecord> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<IncidentRecord>(
+        this.client,
+        'POST',
+        `/api/v1/incidents/${encodeURIComponent(incidentId)}/review`,
+        {
+          action,
+          assigned_team: assignedTeam.trim(),
+          note: note.trim(),
+        },
+      );
+    }
     const { data, error } = await this.client.rpc('review_incident_report', {
       p_incident_id: incidentId,
       p_action: action,

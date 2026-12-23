@@ -1,4 +1,5 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
+import { fastApiRequest, isFastApiConfigured } from '../lib/apiClient';
 import type {
   CreateCampaignPayload,
   CreateInventoryItemPayload,
@@ -13,6 +14,13 @@ export class NgoService {
   constructor(private readonly client: SupabaseClient) {}
 
   async fetchOrganizations(): Promise<OrganizationRecord[]> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<OrganizationRecord[]>(
+        this.client,
+        'GET',
+        '/api/v1/ngos/organizations',
+      );
+    }
     const { data, error } = await this.client
       .from('organizations')
       .select('*')
@@ -24,6 +32,13 @@ export class NgoService {
   }
 
   async fetchCampaigns(): Promise<NgoCampaignRecord[]> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<NgoCampaignRecord[]>(
+        this.client,
+        'GET',
+        '/api/v1/ngos/campaigns',
+      );
+    }
     const { data, error } = await this.client
       .from('ngo_campaigns')
       .select('*')
@@ -35,14 +50,24 @@ export class NgoService {
   }
 
   async createCampaign(payload: CreateCampaignPayload): Promise<NgoCampaignRecord> {
+    const body = {
+      organization_id: payload.organization_id,
+      title: payload.title.trim(),
+      description: payload.description.trim(),
+      target_amount: payload.target_amount,
+    };
+    if (isFastApiConfigured) {
+      const res = await fastApiRequest<NgoCampaignRecord | NgoCampaignRecord[]>(
+        this.client,
+        'POST',
+        '/api/v1/ngos/campaigns',
+        body,
+      );
+      return Array.isArray(res) ? res[0] : res;
+    }
     const { data, error } = await this.client
       .from('ngo_campaigns')
-      .insert({
-        organization_id: payload.organization_id,
-        title: payload.title.trim(),
-        description: payload.description.trim(),
-        target_amount: payload.target_amount,
-      })
+      .insert(body)
       .select()
       .single();
 
@@ -51,6 +76,13 @@ export class NgoService {
   }
 
   async fetchInventoryItems(): Promise<NgoInventoryItem[]> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<NgoInventoryItem[]>(
+        this.client,
+        'GET',
+        '/api/v1/ngos/inventory',
+      );
+    }
     const { data, error } = await this.client
       .from('ngo_inventory_items')
       .select('*')
@@ -64,17 +96,27 @@ export class NgoService {
   async createInventoryItem(
     payload: CreateInventoryItemPayload,
   ): Promise<NgoInventoryItem> {
+    const body = {
+      organization_id: payload.organization_id,
+      item_name: payload.item_name.trim(),
+      category: payload.category,
+      unit: payload.unit.trim() || 'units',
+      quantity: Math.max(0, payload.quantity),
+      min_threshold: Math.max(0, payload.min_threshold),
+      storage_location: payload.storage_location.trim(),
+    };
+    if (isFastApiConfigured) {
+      const res = await fastApiRequest<NgoInventoryItem | NgoInventoryItem[]>(
+        this.client,
+        'POST',
+        '/api/v1/ngos/inventory',
+        body,
+      );
+      return Array.isArray(res) ? res[0] : res;
+    }
     const { data, error } = await this.client
       .from('ngo_inventory_items')
-      .insert({
-        organization_id: payload.organization_id,
-        item_name: payload.item_name.trim(),
-        category: payload.category,
-        unit: payload.unit.trim() || 'units',
-        quantity: Math.max(0, payload.quantity),
-        min_threshold: Math.max(0, payload.min_threshold),
-        storage_location: payload.storage_location.trim(),
-      })
+      .insert(body)
       .select()
       .single();
 
@@ -83,6 +125,13 @@ export class NgoService {
   }
 
   async fetchDistributions(): Promise<NgoDistributionRecord[]> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<NgoDistributionRecord[]>(
+        this.client,
+        'GET',
+        '/api/v1/ngos/distributions',
+      );
+    }
     const { data, error } = await this.client
       .from('ngo_distributions')
       .select('*')
@@ -96,6 +145,21 @@ export class NgoService {
   async recordDistribution(
     payload: RecordDistributionPayload,
   ): Promise<NgoDistributionRecord> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<NgoDistributionRecord>(
+        this.client,
+        'POST',
+        '/api/v1/ngos/distributions',
+        {
+          inventory_item_id: payload.inventory_item_id,
+          quantity: payload.quantity,
+          shelter_id: payload.shelter_id || null,
+          incident_id: payload.incident_id || null,
+          distribution_location: payload.distribution_location?.trim() || '',
+          notes: payload.notes?.trim() || '',
+        },
+      );
+    }
     const { data, error } = await this.client.rpc('record_ngo_distribution', {
       p_inventory_item_id: payload.inventory_item_id,
       p_quantity: payload.quantity,

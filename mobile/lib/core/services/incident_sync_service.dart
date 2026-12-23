@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 import '../auth/rbac.dart';
+import '../config/api_config.dart';
 import '../models/app_models.dart';
 import 'app_state_service.dart';
 import 'location_service.dart';
@@ -207,24 +208,46 @@ class IncidentSyncService extends ChangeNotifier {
         }
       }
 
-      final res = await supa.sendAuthenticatedRest(
-        'POST',
-        '/rest/v1/rpc/submit_incident_report',
-        body: {
-          'p_client_request_id': clientReqId,
-          'p_type': target.type.name,
-          'p_title': target.title,
-          'p_area': target.area,
-          'p_description': target.description,
-          'p_latitude': target.location.latitude,
-          'p_longitude': target.location.longitude,
-          'p_severity': severity,
-          'p_image_paths': uploadedPaths,
-          'p_geotag_meta': target.photoGeoTag?.toJson(),
-          'p_client_created_at':
-              (target.clientCreatedAt ?? DateTime.now().toUtc()).toIso8601String(),
-        },
-      );
+      final res = ApiConfig.isFastApiConfigured
+          ? await ApiConfig.request(
+              'POST',
+              '/api/v1/incidents',
+              token: supa.session?.accessToken,
+              body: {
+                'client_request_id': clientReqId,
+                'type': target.type.name,
+                'title': target.title,
+                'area': target.area,
+                'description': target.description,
+                'latitude': target.location.latitude,
+                'longitude': target.location.longitude,
+                'severity': severity,
+                'image_paths': uploadedPaths,
+                'geotag_meta': target.photoGeoTag?.toJson(),
+                'client_created_at':
+                    (target.clientCreatedAt ?? DateTime.now().toUtc())
+                        .toIso8601String(),
+              },
+            )
+          : await supa.sendAuthenticatedRest(
+              'POST',
+              '/rest/v1/rpc/submit_incident_report',
+              body: {
+                'p_client_request_id': clientReqId,
+                'p_type': target.type.name,
+                'p_title': target.title,
+                'p_area': target.area,
+                'p_description': target.description,
+                'p_latitude': target.location.latitude,
+                'p_longitude': target.location.longitude,
+                'p_severity': severity,
+                'p_image_paths': uploadedPaths,
+                'p_geotag_meta': target.photoGeoTag?.toJson(),
+                'p_client_created_at':
+                    (target.clientCreatedAt ?? DateTime.now().toUtc())
+                        .toIso8601String(),
+              },
+            );
       if (opGen != _generation) return target;
 
       if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -354,15 +377,21 @@ class IncidentSyncService extends ChangeNotifier {
 
     _isRefreshing = true;
     try {
-      final res = await supa.sendAuthenticatedRest(
-        'GET',
-        '/rest/v1/incidents',
-        queryParameters: {
-          'select': '*',
-          'order': 'created_at.desc',
-          'limit': '50',
-        },
-      );
+      final res = ApiConfig.isFastApiConfigured
+          ? await ApiConfig.request(
+              'GET',
+              '/api/v1/incidents',
+              token: supa.session?.accessToken,
+            )
+          : await supa.sendAuthenticatedRest(
+              'GET',
+              '/rest/v1/incidents',
+              queryParameters: {
+                'select': '*',
+                'order': 'created_at.desc',
+                'limit': '50',
+              },
+            );
       if (opGen != _generation ||
           state.isOffline ||
           !supa.hasSession) {
@@ -406,16 +435,27 @@ class IncidentSyncService extends ChangeNotifier {
     final supa = SupabaseAuthService.instance;
     if (!supa.isConfigured || !supa.hasSession) return null;
     try {
-      final res = await supa.sendAuthenticatedRest(
-        'POST',
-        '/rest/v1/rpc/review_incident_report',
-        body: {
-          'p_incident_id': incidentId,
-          'p_action': action,
-          'p_assigned_team': assignedTeam,
-          'p_note': note,
-        },
-      );
+      final res = ApiConfig.isFastApiConfigured
+          ? await ApiConfig.request(
+              'POST',
+              '/api/v1/incidents/${Uri.encodeComponent(incidentId)}/review',
+              token: supa.session?.accessToken,
+              body: {
+                'action': action,
+                'assigned_team': assignedTeam,
+                'note': note,
+              },
+            )
+          : await supa.sendAuthenticatedRest(
+              'POST',
+              '/rest/v1/rpc/review_incident_report',
+              body: {
+                'p_incident_id': incidentId,
+                'p_action': action,
+                'p_assigned_team': assignedTeam,
+                'p_note': note,
+              },
+            );
       if (opGen != _generation) return null;
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final decoded = jsonDecode(res.body);

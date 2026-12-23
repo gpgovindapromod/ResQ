@@ -714,14 +714,18 @@ class AppStateService extends ChangeNotifier {
         fileExtension: isPng ? 'png' : 'jpg',
         contentType: isPng ? 'image/png' : 'image/jpeg',
       );
-      if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
+      final synced = uploadedUrl != null && uploadedUrl.isNotEmpty;
+      if (synced) {
         avatarUrl = uploadedUrl;
         await _saveString(_avatarUrlKey, avatarUrl);
+      } else {
+        debugPrint('[ResQ Avatar] uploadAvatarBytes returned empty URL');
       }
       isUploadingAvatar = false;
       notifyListeners();
-      return true;
-    } catch (_) {
+      return synced;
+    } catch (e) {
+      debugPrint('[ResQ Avatar] upload failed: $e');
       // Retain local file path cleanly if offline or upload skipped.
       isUploadingAvatar = false;
       notifyListeners();

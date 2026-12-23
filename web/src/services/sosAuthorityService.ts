@@ -1,4 +1,5 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
+import { fastApiRequest, isFastApiConfigured } from '../lib/apiClient';
 import type {
   AuthorityProfile,
   ResponderOption,
@@ -33,6 +34,9 @@ export class SosAuthorityService {
   }
 
   async fetchSosRequests(): Promise<SosEventRecord[]> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<SosEventRecord[]>(this.client, 'GET', '/api/v1/sos');
+    }
     const { data, error } = await this.client
       .from('sos_events')
       .select(
@@ -63,6 +67,14 @@ export class SosAuthorityService {
   }
 
   async acknowledgeSos(sosId: string, note = ''): Promise<SosEventRecord> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<SosEventRecord>(
+        this.client,
+        'POST',
+        `/api/v1/sos/${encodeURIComponent(sosId)}/acknowledge`,
+        { note },
+      );
+    }
     const { data, error } = await this.client.rpc('acknowledge_sos_event', {
       p_sos_id: sosId,
       p_note: note,
@@ -78,6 +90,17 @@ export class SosAuthorityService {
     assignedResponderId: string | null,
     responderLabel: string,
   ): Promise<SosEventRecord> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<SosEventRecord>(
+        this.client,
+        'POST',
+        `/api/v1/sos/${encodeURIComponent(sosId)}/dispatch`,
+        {
+          assigned_responder: assignedResponderId || null,
+          responder_label: responderLabel.trim(),
+        },
+      );
+    }
     const { data, error } = await this.client.rpc('dispatch_sos_event', {
       p_sos_id: sosId,
       p_assigned_responder: assignedResponderId || null,
@@ -90,6 +113,14 @@ export class SosAuthorityService {
   }
 
   async resolveSos(sosId: string, note = ''): Promise<SosEventRecord> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<SosEventRecord>(
+        this.client,
+        'POST',
+        `/api/v1/sos/${encodeURIComponent(sosId)}/resolve`,
+        { note },
+      );
+    }
     const { data, error } = await this.client.rpc('resolve_sos_event', {
       p_sos_id: sosId,
       p_note: note,

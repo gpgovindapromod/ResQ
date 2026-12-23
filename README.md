@@ -10,7 +10,7 @@ ResQ is a flood-risk monitoring and disaster relief platform built for citizens,
 ResQ/
 ├── mobile/      # Flutter client app (Android, iOS, Web, Desktop)
 ├── web/         # React + Vite Authority Command Dashboard (live SOS triage & dispatch)
-├── backend/     # Supabase SQL migrations, RLS policies, RPCs & validation tooling
+├── backend/     # Python + FastAPI API, Supabase SQL migrations (01–11), RLS, RPCs & tests
 └── ml/          # Flood-risk ML training scripts, datasets & exported models
 ```
 
@@ -25,7 +25,7 @@ ResQ/
 * Authenticates via Supabase Auth and enforces role/status gates (`role = 'authority'`, `account_status = 'active'`, `verification_status = 'verified'`) through PostgreSQL RLS and trusted RPCs.
 * Subscribes to live changes via Supabase Realtime with an automatic polling fallback.
 
-See [backend/README.md](backend/README.md) for database schemas (`01`–`10`), RLS policies, migrations, and bootstrap instructions.
+See [backend/README.md](backend/README.md) for the FastAPI backend, database schemas (`01`–`11`), RLS policies, migrations, and bootstrap instructions.
 
 ---
 
@@ -68,16 +68,25 @@ See [backend/README.md](backend/README.md) for database schemas (`01`–`10`), R
    flutter pub get
    ```
 
-3. **Configure environment variables (`mobile/.env` and `web/.env`, both gitignored)**
+3. **Configure environment variables (`backend/.env`, `mobile/.env`, and `web/.env`, all gitignored)**
+   ```env
+   # backend/.env
+   SUPABASE_URL=https://<your-project>.supabase.co
+   SUPABASE_ANON_KEY=<your-publishable-or-anon-key>
+   CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+   ```
    ```env
    # mobile/.env
    SUPABASE_URL=https://<your-project>.supabase.co
    SUPABASE_ANON_KEY=<your-publishable-or-anon-key>
+   # Android emulator: http://10.0.2.2:8000 | Physical phone: http://<YOUR_PC_LAN_IP>:8000
+   API_BASE_URL=http://<YOUR_PC_LAN_IP>:8000
    ```
    ```env
    # web/.env
    VITE_SUPABASE_URL=https://<your-project>.supabase.co
    VITE_SUPABASE_ANON_KEY=<your-publishable-or-anon-key>
+   VITE_API_BASE_URL=http://127.0.0.1:8000
    ```
    *(Never place `service_role` keys in `mobile/` or `web/`.)*
 
@@ -88,14 +97,19 @@ See [backend/README.md](backend/README.md) for database schemas (`01`–`10`), R
 
 5. **Run the apps**
    ```powershell
-   # Mobile (Flutter)
-   cd mobile
-   flutter run --dart-define-from-file=.env
+   # Terminal 1 — Backend (Python + FastAPI)
+   cd backend
+   python app.py
 
-   # Authority Web Dashboard (React + Vite)
+   # Terminal 2 — Authority Web Dashboard (React + Vite)
    cd web
    npm install
    npm run dev
+
+   # Terminal 3 — Mobile (Flutter)
+   # Always pass --dart-define-from-file=.env so the app loads your staging/local config
+   cd mobile
+   flutter run --dart-define-from-file=.env
    ```
 
 ---
@@ -116,8 +130,10 @@ npm install
 npm test
 npm run build
 
-# Backend SQL Migration Safety Validator
-python backend/supabase/validate_migrations.py
+# Backend (FastAPI tests & SQL migration safety validator)
+cd backend
+python -m pytest -v
+python supabase/validate_migrations.py
 ```
 
 ### Release Builds

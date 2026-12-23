@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/api_config.dart';
 import 'supabase_auth_service.dart';
 
 class VolunteerTaskItem {
@@ -152,16 +153,22 @@ class VolunteerSyncService extends ChangeNotifier {
         _claimTask = claimTask, // ignore: prefer_initializing_formals
         _transitionTask = transitionTask; // ignore: prefer_initializing_formals
 
-  /// Live authenticated Supabase REST/RPC transport using [SupabaseAuthService].
+  /// Live authenticated Supabase/FastAPI transport using [SupabaseAuthService].
   factory VolunteerSyncService.supabase() {
     final supa = SupabaseAuthService.instance;
     return VolunteerSyncService(
       fetchTasks: () async {
         if (!supa.isConfigured || !supa.hasSession) return [];
-        final res = await supa.sendAuthenticatedRest(
-          'GET',
-          '/rest/v1/volunteer_tasks?select=*&order=created_at.desc&limit=100',
-        );
+        final res = ApiConfig.isFastApiConfigured
+            ? await ApiConfig.request(
+                'GET',
+                '/api/v1/volunteers/tasks',
+                token: supa.session?.accessToken,
+              )
+            : await supa.sendAuthenticatedRest(
+                'GET',
+                '/rest/v1/volunteer_tasks?select=*&order=created_at.desc&limit=100',
+              );
         if (res.statusCode < 200 || res.statusCode >= 300) {
           throw Exception('Failed to load volunteer tasks (${res.statusCode})');
         }
@@ -176,14 +183,21 @@ class VolunteerSyncService extends ChangeNotifier {
         if (!supa.isConfigured || !supa.hasSession) {
           throw Exception('Authentication required to claim a task');
         }
-        final res = await supa.sendAuthenticatedRest(
-          'POST',
-          '/rest/v1/rpc/claim_volunteer_task',
-          body: {
-            'p_task_id': taskId,
-            'p_client_request_id': clientRequestId,
-          },
-        );
+        final res = ApiConfig.isFastApiConfigured
+            ? await ApiConfig.request(
+                'POST',
+                '/api/v1/volunteers/tasks/${Uri.encodeComponent(taskId)}/claim',
+                token: supa.session?.accessToken,
+                body: {'client_request_id': clientRequestId},
+              )
+            : await supa.sendAuthenticatedRest(
+                'POST',
+                '/rest/v1/rpc/claim_volunteer_task',
+                body: {
+                  'p_task_id': taskId,
+                  'p_client_request_id': clientRequestId,
+                },
+              );
         if (res.statusCode < 200 || res.statusCode >= 300) {
           throw Exception('Claim failed (${res.statusCode}): ${res.body}');
         }
@@ -193,16 +207,27 @@ class VolunteerSyncService extends ChangeNotifier {
         if (!supa.isConfigured || !supa.hasSession) {
           throw Exception('Authentication required to update a task');
         }
-        final res = await supa.sendAuthenticatedRest(
-          'POST',
-          '/rest/v1/rpc/transition_volunteer_task',
-          body: {
-            'p_task_id': taskId,
-            'p_action': action,
-            'p_client_request_id': clientRequestId,
-            'p_note': note,
-          },
-        );
+        final res = ApiConfig.isFastApiConfigured
+            ? await ApiConfig.request(
+                'POST',
+                '/api/v1/volunteers/tasks/${Uri.encodeComponent(taskId)}/transition',
+                token: supa.session?.accessToken,
+                body: {
+                  'action': action,
+                  'client_request_id': clientRequestId,
+                  'note': note,
+                },
+              )
+            : await supa.sendAuthenticatedRest(
+                'POST',
+                '/rest/v1/rpc/transition_volunteer_task',
+                body: {
+                  'p_task_id': taskId,
+                  'p_action': action,
+                  'p_client_request_id': clientRequestId,
+                  'p_note': note,
+                },
+              );
         if (res.statusCode < 200 || res.statusCode >= 300) {
           throw Exception('Transition failed (${res.statusCode}): ${res.body}');
         }

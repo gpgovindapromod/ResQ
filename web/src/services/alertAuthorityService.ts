@@ -1,4 +1,5 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
+import { fastApiRequest, isFastApiConfigured } from '../lib/apiClient';
 import type {
   AlertOutboxSummary,
   AlertRecord,
@@ -9,6 +10,9 @@ export class AlertAuthorityService {
   constructor(private readonly client: SupabaseClient) {}
 
   async fetchAlerts(): Promise<AlertRecord[]> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<AlertRecord[]>(this.client, 'GET', '/api/v1/alerts');
+    }
     const { data, error } = await this.client
       .from('alerts')
       .select('*')
@@ -20,6 +24,13 @@ export class AlertAuthorityService {
   }
 
   async fetchOutbox(): Promise<AlertOutboxSummary[]> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<AlertOutboxSummary[]>(
+        this.client,
+        'GET',
+        '/api/v1/alerts/outbox',
+      );
+    }
     const { data, error } = await this.client
       .from('alert_notification_outbox')
       .select('id,alert_id,event_type,status,attempt_count,accepted_count,failed_count,last_error')
@@ -31,7 +42,7 @@ export class AlertAuthorityService {
   }
 
   async publishAlert(payload: PublishAlertPayload): Promise<AlertRecord> {
-    const { data, error } = await this.client.rpc('publish_alert', {
+    const body = {
       p_title: payload.title.trim(),
       p_description: payload.description.trim(),
       p_area: payload.area.trim(),
@@ -40,12 +51,29 @@ export class AlertAuthorityService {
       p_publication_status: payload.publication_status,
       p_expires_at: payload.expires_at,
       p_geographic_coverage: payload.geographic_coverage ?? {},
-    });
+    };
+    if (isFastApiConfigured) {
+      return fastApiRequest<AlertRecord>(
+        this.client,
+        'POST',
+        '/api/v1/alerts/publish',
+        body,
+      );
+    }
+    const { data, error } = await this.client.rpc('publish_alert', body);
     if (error) throw new Error(error.message);
     return data as AlertRecord;
   }
 
   async cancelAlert(alertId: string, reason: string): Promise<AlertRecord> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<AlertRecord>(
+        this.client,
+        'POST',
+        `/api/v1/alerts/${encodeURIComponent(alertId)}/cancel`,
+        { reason: reason.trim() },
+      );
+    }
     const { data, error } = await this.client.rpc('cancel_alert', {
       p_alert_id: alertId,
       p_reason: reason.trim(),

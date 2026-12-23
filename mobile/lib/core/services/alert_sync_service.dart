@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/api_config.dart';
 import '../models/app_models.dart';
 import 'app_state_service.dart';
 import 'location_service.dart';
@@ -157,15 +158,29 @@ class AlertSyncService extends ChangeNotifier {
 
     try {
       final loc = LocationService.instance;
-      final res = await supa.sendAuthenticatedRest(
-        'POST',
-        '/rest/v1/rpc/get_active_alerts_for_location',
-        body: {
-          if (loc.hasLiveFix) 'p_lat': loc.currentLatLng.latitude,
-          if (loc.hasLiveFix) 'p_lng': loc.currentLatLng.longitude,
-          'p_include_historical': includeHistorical,
-        },
-      );
+      final SupabaseHttpResponse res;
+      if (ApiConfig.isFastApiConfigured) {
+        res = await ApiConfig.request(
+          'POST',
+          '/api/v1/alerts/active',
+          token: supa.session?.accessToken,
+          body: {
+            if (loc.hasLiveFix) 'lat': loc.currentLatLng.latitude,
+            if (loc.hasLiveFix) 'lng': loc.currentLatLng.longitude,
+            'include_historical': includeHistorical,
+          },
+        );
+      } else {
+        res = await supa.sendAuthenticatedRest(
+          'POST',
+          '/rest/v1/rpc/get_active_alerts_for_location',
+          body: {
+            if (loc.hasLiveFix) 'p_lat': loc.currentLatLng.latitude,
+            if (loc.hasLiveFix) 'p_lng': loc.currentLatLng.longitude,
+            'p_include_historical': includeHistorical,
+          },
+        );
+      }
       if (opGen != _generation) return;
 
       if (res.statusCode >= 200 && res.statusCode < 300) {

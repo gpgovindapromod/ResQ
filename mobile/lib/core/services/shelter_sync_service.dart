@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import '../config/api_config.dart';
 import '../models/app_models.dart';
 import 'app_state_service.dart';
 import 'location_service.dart';
@@ -152,7 +153,25 @@ class ShelterSyncService extends ChangeNotifier {
     try {
       final usePostGis = useNearbyRpc && loc.hasLiveFix;
       final SupabaseHttpResponse res;
-      if (usePostGis) {
+      if (ApiConfig.isFastApiConfigured) {
+        final token = supa.session?.accessToken;
+        res = usePostGis
+            ? await ApiConfig.request(
+                'POST',
+                '/api/v1/shelters/nearby',
+                token: token,
+                body: {
+                  'lat': loc.currentLatLng.latitude,
+                  'lng': loc.currentLatLng.longitude,
+                  'radius_km': radiusKm,
+                },
+              )
+            : await ApiConfig.request(
+                'GET',
+                '/api/v1/shelters',
+                token: token,
+              );
+      } else if (usePostGis) {
         res = await supa.sendAuthenticatedRest(
           'POST',
           '/rest/v1/rpc/nearby_shelters',

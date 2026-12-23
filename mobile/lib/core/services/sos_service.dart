@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../auth/rbac.dart';
+import '../config/api_config.dart';
 import '../config/app_config.dart';
 import '../models/sos_models.dart';
 import 'app_state_service.dart';
@@ -228,19 +229,36 @@ class SosService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final res = await supa.sendAuthenticatedRest(
-        'POST',
-        '/rest/v1/rpc/submit_sos_event',
-        body: {
-          'p_client_request_id': target.clientRequestId,
-          'p_latitude': target.latitude,
-          'p_longitude': target.longitude,
-          'p_locality': target.locality,
-          'p_emergency_type': target.emergencyType.dbKey,
-          'p_details': target.details,
-          'p_client_created_at': target.clientCreatedAt.toUtc().toIso8601String(),
-        },
-      );
+      final res = ApiConfig.isFastApiConfigured
+          ? await ApiConfig.request(
+              'POST',
+              '/api/v1/sos',
+              token: supa.session?.accessToken,
+              body: {
+                'client_request_id': target.clientRequestId,
+                'latitude': target.latitude,
+                'longitude': target.longitude,
+                'locality': target.locality,
+                'emergency_type': target.emergencyType.dbKey,
+                'details': target.details,
+                'client_created_at':
+                    target.clientCreatedAt.toUtc().toIso8601String(),
+              },
+            )
+          : await supa.sendAuthenticatedRest(
+              'POST',
+              '/rest/v1/rpc/submit_sos_event',
+              body: {
+                'p_client_request_id': target.clientRequestId,
+                'p_latitude': target.latitude,
+                'p_longitude': target.longitude,
+                'p_locality': target.locality,
+                'p_emergency_type': target.emergencyType.dbKey,
+                'p_details': target.details,
+                'p_client_created_at':
+                    target.clientCreatedAt.toUtc().toIso8601String(),
+              },
+            );
       if (opGen != _generation) return target;
 
       if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -367,13 +385,19 @@ class SosService extends ChangeNotifier {
       return false;
     }
     try {
-      final res = await supa.sendAuthenticatedRest(
-        'PATCH',
-        '/rest/v1/sos_events',
-        queryParameters: {'id': 'eq.$serverId'},
-        extraHeaders: const {'Prefer': 'return=representation'},
-        body: {'status': 'cancelled'},
-      );
+      final res = ApiConfig.isFastApiConfigured
+          ? await ApiConfig.request(
+              'POST',
+              '/api/v1/sos/${Uri.encodeComponent(serverId)}/cancel',
+              token: supa.session?.accessToken,
+            )
+          : await supa.sendAuthenticatedRest(
+              'PATCH',
+              '/rest/v1/sos_events',
+              queryParameters: {'id': 'eq.$serverId'},
+              extraHeaders: const {'Prefer': 'return=representation'},
+              body: {'status': 'cancelled'},
+            );
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final decoded = jsonDecode(res.body);
         if (decoded is List &&
@@ -413,16 +437,22 @@ class SosService extends ChangeNotifier {
 
     _isRefreshing = true;
     try {
-      final res = await supa.sendAuthenticatedRest(
-        'GET',
-        '/rest/v1/sos_events',
-        queryParameters: {
-          'user_id': 'eq.$uid',
-          'select': '*',
-          'order': 'created_at.desc',
-          'limit': '10',
-        },
-      );
+      final res = ApiConfig.isFastApiConfigured
+          ? await ApiConfig.request(
+              'GET',
+              '/api/v1/sos',
+              token: supa.session?.accessToken,
+            )
+          : await supa.sendAuthenticatedRest(
+              'GET',
+              '/rest/v1/sos_events',
+              queryParameters: {
+                'user_id': 'eq.$uid',
+                'select': '*',
+                'order': 'created_at.desc',
+                'limit': '10',
+              },
+            );
       if (opGen != _generation) return;
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final decoded = jsonDecode(res.body);

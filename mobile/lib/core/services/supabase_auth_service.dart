@@ -921,9 +921,10 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
     final objectPath =
         '${active.userId}/avatar_${DateTime.now().millisecondsSinceEpoch}.$ext';
 
+    final uploadUri = _buildUri('/storage/v1/object/avatars/$objectPath');
     final res = await _sendAuthorized(
       'POST',
-      _buildUri('/storage/v1/object/avatars/$objectPath'),
+      uploadUri,
       extraHeaders: {
         'Content-Type': contentType,
         'x-upsert': 'true',
@@ -931,6 +932,8 @@ class SupabaseAuthService extends ChangeNotifier implements AuthTokenProvider {
       body: bytes,
     );
     if (res.statusCode < 200 || res.statusCode >= 300) {
+      // Log URI (no secrets/tokens) + status + response body for diagnosis.
+      debugPrint('[ResQ Avatar] POST $uploadUri -> ${res.statusCode}: ${res.body}');
       throw SupabaseAuthException(
         _extractErrorMessage(res, 'Could not upload profile photo (${res.statusCode}).'),
         statusCode: res.statusCode,

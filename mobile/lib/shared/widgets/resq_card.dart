@@ -352,9 +352,11 @@ Future<void> showResqRolePickerSheet(
   BuildContext context, {
   required String title,
   String? subtitle,
+  List<UserRole>? roles,
 }) {
   final theme = Theme.of(context);
   final cs = theme.colorScheme;
+  final availableRoles = roles ?? UserRole.values;
   return showResqModalSheet<void>(
     context: context,
     builder: (ctx) => Column(
@@ -367,7 +369,7 @@ Future<void> showResqRolePickerSheet(
           Text(ctx.tr(subtitle), style: theme.textTheme.bodySmall),
         ],
         const SizedBox(height: AppTokens.s12),
-        ...UserRole.values.map((role) {
+        ...availableRoles.map((role) {
           final state = AppStateService.instance;
           final selected = state.role == role;
           final isPrivileged =

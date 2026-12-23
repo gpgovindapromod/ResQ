@@ -332,6 +332,7 @@ class _AuthScreenState extends State<AuthScreen> {
       context,
       title: 'Select Your Role',
       subtitle: 'Tailors your dashboard and relief tools.',
+      roles: const [UserRole.citizen, UserRole.volunteer, UserRole.donor],
     );
   }
 

@@ -57,14 +57,8 @@ class AppConfig {
     const rawEnv = String.fromEnvironment('APP_ENV', defaultValue: 'dev');
     const apiBase = String.fromEnvironment('API_BASE_URL');
     const gqlPath = String.fromEnvironment('GRAPHQL_ENDPOINT');
-    const sbUrl = String.fromEnvironment(
-      'SUPABASE_URL',
-      defaultValue: 'https://ktjrzkucdxjgkraiqoyz.supabase.co',
-    );
-    const sbAnonKey = String.fromEnvironment(
-      'SUPABASE_ANON_KEY',
-      defaultValue: 'sb_publishable_E0QZtaNMksP1jDQW3Q23og__ycIfDC7',
-    );
+    const sbUrl = String.fromEnvironment('SUPABASE_URL');
+    const sbAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
     const timeoutMs = int.fromEnvironment('REQUEST_TIMEOUT_MS', defaultValue: 10000);
     const liveTiles = bool.fromEnvironment('ENABLE_LIVE_MAP_TILES', defaultValue: true);
     const analytics = bool.fromEnvironment('ENABLE_ANALYTICS', defaultValue: false);

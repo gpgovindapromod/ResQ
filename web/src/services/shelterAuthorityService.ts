@@ -1,4 +1,5 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
+import { fastApiRequest, isFastApiConfigured } from '../lib/apiClient';
 import type {
   CreateShelterPayload,
   ShelterOperationalStatus,
@@ -10,16 +11,19 @@ export class ShelterAuthorityService {
   constructor(private readonly client: SupabaseClient) {}
 
   async fetchShelters(): Promise<ShelterRecord[]> {
-    const { data, error } = await this.client
-      .from('shelters')
-      .select('*')
-      .order('updated_at', { ascending: false })
-      .limit(200);
+    const rawRows = isFastApiConfigured
+      ? await fastApiRequest<ShelterRecord[]>(this.client, 'GET', '/api/v1/shelters')
+      : await (async () => {
+          const { data, error } = await this.client
+            .from('shelters')
+            .select('*')
+            .order('updated_at', { ascending: false })
+            .limit(200);
+          if (error) throw new Error(error.message);
+          return (data as ShelterRecord[] | null) ?? [];
+        })();
 
-    if (error) {
-      throw new Error(error.message);
-    }
-    return ((data as ShelterRecord[] | null) ?? []).map((row) => ({
+    return rawRows.map((row) => ({
       ...row,
       amenities: Array.isArray(row.amenities) ? row.amenities : [],
       resources: Array.isArray(row.resources) ? row.resources : [],
@@ -32,6 +36,9 @@ export class ShelterAuthorityService {
   }
 
   async createShelter(payload: CreateShelterPayload): Promise<ShelterRecord> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<ShelterRecord>(this.client, 'POST', '/api/v1/shelters', payload);
+    }
     const { data, error } = await this.client.rpc('create_shelter', {
       p_name: payload.name.trim(),
       p_description: payload.description.trim(),
@@ -59,6 +66,15 @@ export class ShelterAuthorityService {
   }
 
   async updateShelter(payload: UpdateShelterPayload): Promise<ShelterRecord> {
+    if (isFastApiConfigured) {
+      const { shelter_id, ...rest } = payload;
+      return fastApiRequest<ShelterRecord>(
+        this.client,
+        'PATCH',
+        `/api/v1/shelters/${encodeURIComponent(shelter_id)}`,
+        rest,
+      );
+    }
     const { data, error } = await this.client.rpc('update_shelter', {
       p_shelter_id: payload.shelter_id,
       p_name: payload.name?.trim() ?? null,
@@ -91,6 +107,17 @@ export class ShelterAuthorityService {
     occupancy: number,
     operationalStatus?: ShelterOperationalStatus,
   ): Promise<ShelterRecord> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<ShelterRecord>(
+        this.client,
+        'POST',
+        `/api/v1/shelters/${encodeURIComponent(shelterId)}/occupancy`,
+        {
+          current_occupancy: occupancy,
+          operational_status: operationalStatus ?? null,
+        },
+      );
+    }
     const { data, error } = await this.client.rpc('update_shelter_occupancy', {
       p_shelter_id: shelterId,
       p_current_occupancy: occupancy,
@@ -103,6 +130,14 @@ export class ShelterAuthorityService {
   }
 
   async toggleActive(shelterId: string, isActive: boolean): Promise<ShelterRecord> {
+    if (isFastApiConfigured) {
+      return fastApiRequest<ShelterRecord>(
+        this.client,
+        'POST',
+        `/api/v1/shelters/${encodeURIComponent(shelterId)}/toggle-active`,
+        { is_active: isActive },
+      );
+    }
     const { data, error } = await this.client.rpc('toggle_shelter_active', {
       p_shelter_id: shelterId,
       p_is_active: isActive,
