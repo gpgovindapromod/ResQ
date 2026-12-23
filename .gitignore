@@ -68,3 +68,6 @@ devtools_trace.json
 google-services.json
 GoogleService-Info.plist
 *-firebase-adminsdk-*.json
+
+# Flutter CLI debug screenshots
+flutter_*.png
